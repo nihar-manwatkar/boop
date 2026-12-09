@@ -24,7 +24,7 @@ export default function ProfileSetup() {
   };
 
   const handleSubmit = () => {
-    updateUser({
+    void updateUser({
       dog: {
         name: dogName || 'My Pup',
         breed: dogBreed || 'Mixed Breed',
@@ -41,13 +41,11 @@ export default function ProfileSetup() {
         photos: ['https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&q=80'],
       },
       setupComplete: true,
-    });
-    navigate('/discover');
+    }).then(() => navigate('/discover'));
   };
 
   const handleSkip = () => {
-    skipSetup();
-    navigate('/discover');
+    void skipSetup().then(() => navigate('/discover'));
   };
 
   return (

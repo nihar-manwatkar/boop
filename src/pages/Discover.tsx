@@ -33,10 +33,9 @@ export default function Discover() {
       if (!dog) return;
 
       const liked = direction === 'right';
-      const isMatch = swipeDog(dog, liked);
-      if (isMatch) {
-        setMatchedDog(dog);
-      }
+      void swipeDog(dog, liked).then((isMatch) => {
+        if (isMatch) setMatchedDog(dog);
+      });
     },
     [availableDogs, swipeDog]
   );
