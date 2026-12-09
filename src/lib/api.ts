@@ -1,3 +1,11 @@
+import {
+  buildDailySeries,
+  countByOnboarding,
+  daysAgoIso,
+  finalizeAdminStats,
+  neighborhoodBreakdown,
+  pct,
+} from './adminHealth';
 import { demoApi } from './demoStore';
 import { isDemoMode } from './config';
 import { supabase } from './supabase';
@@ -10,6 +18,7 @@ import type {
   Filters,
   Match,
   MeetPurpose,
+  OnboardingStep,
   ReportRow,
   SwipeAction,
   TrainingLevel,
@@ -652,20 +661,122 @@ const supabaseApi = {
 
   async adminStats(): Promise<AdminStats> {
     if (!supabase) throw new Error('Supabase not configured');
-    const [users, matches, messages, reports] = await Promise.all([
-      supabase.from('profiles').select('id, status', { count: 'exact' }),
-      supabase.from('matches').select('id', { count: 'exact', head: true }).is('unmatched_at', null),
-      supabase.from('messages').select('id', { count: 'exact', head: true }),
-      supabase.from('reports').select('id', { count: 'exact', head: true }).eq('status', 'open'),
+    const since7d = daysAgoIso(7);
+    const since30d = daysAgoIso(30);
+
+    const [
+      profilesRes,
+      matchesRes,
+      seedMatchesRes,
+      messagesRes,
+      seedMessagesRes,
+      reportsRes,
+      blocksRes,
+      petsRes,
+      swipesRes,
+      eventsRes,
+    ] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('id, status, is_verified, onboarding_step, neighborhood, created_at')
+        .or('is_seed.is.null,is_seed.eq.false')
+        .order('created_at', { ascending: false })
+        .limit(5000),
+      supabase.from('matches').select('id, created_at, unmatched_at').is('unmatched_at', null).limit(5000),
+      supabase.from('seed_matches').select('id, created_at, unmatched_at').is('unmatched_at', null).limit(5000),
+      supabase.from('messages').select('id, match_id, created_at').limit(8000),
+      supabase.from('seed_messages').select('id, seed_match_id, created_at').limit(8000),
+      supabase.from('reports').select('id, status').limit(2000),
+      supabase.from('blocks').select('id', { count: 'exact', head: true }),
+      supabase.from('pets').select('id', { count: 'exact', head: true }),
+      supabase.from('swipes').select('id, action, created_at').limit(8000),
+      supabase
+        .from('analytics_events')
+        .select('event_name, user_id, created_at')
+        .gte('created_at', since7d)
+        .limit(8000),
     ]);
-    const rows = users.data ?? [];
-    return {
-      users: users.count ?? rows.length,
-      activeUsers: rows.filter((u) => u.status === 'active').length,
-      matches: matches.count ?? 0,
-      messages: messages.count ?? 0,
-      openReports: reports.count ?? 0,
-    };
+
+    const profiles = profilesRes.data ?? [];
+    const matches = matchesRes.data ?? [];
+    const seedMatches = seedMatchesRes.data ?? [];
+    const messages = messagesRes.data ?? [];
+    const seedMessages = seedMessagesRes.data ?? [];
+    const reports = reportsRes.data ?? [];
+    const swipes = swipesRes.data ?? [];
+    const events = eventsRes.data ?? [];
+
+    const activeMatches = [...matches, ...seedMatches];
+    const realChatIds = new Set(messages.map((m) => m.match_id));
+    const seedChatIds = new Set(seedMessages.map((m) => m.seed_match_id));
+    const matchesWithChat =
+      matches.filter((m) => realChatIds.has(m.id)).length +
+      seedMatches.filter((m) => seedChatIds.has(m.id)).length;
+    const totalMessages = messages.length + seedMessages.length;
+    const likes = swipes.filter((s) => s.action === 'like' || s.action === 'superlike').length;
+    const openReports = reports.filter((r) => r.status === 'open').length;
+    const dauIds = new Set(events.map((e) => e.user_id).filter(Boolean) as string[]);
+    const eventCount = (name: string) => events.filter((e) => e.event_name === name).length;
+
+    return finalizeAdminStats({
+      users: profiles.length,
+      activeUsers: profiles.filter((u) => u.status === 'active').length,
+      suspendedUsers: profiles.filter((u) => u.status === 'suspended').length,
+      bannedUsers: profiles.filter((u) => u.status === 'banned').length,
+      verifiedUsers: profiles.filter((u) => u.is_verified).length,
+      newUsers7d: profiles.filter((u) => u.created_at >= since7d).length,
+      newUsers30d: profiles.filter((u) => u.created_at >= since30d).length,
+      onboarding: countByOnboarding(profiles.map((u) => u.onboarding_step as OnboardingStep)),
+      onboardingCompletionRate: pct(
+        profiles.filter((u) => u.onboarding_step === 'done').length,
+        profiles.length
+      ),
+      matches: activeMatches.length,
+      matches7d: activeMatches.filter((m) => m.created_at >= since7d).length,
+      realMatches: matches.length,
+      seedMatches: seedMatches.length,
+      messages: totalMessages,
+      messages7d:
+        messages.filter((m) => m.created_at >= since7d).length +
+        seedMessages.filter((m) => m.created_at >= since7d).length,
+      matchesWithChat,
+      chatActivationRate: pct(matchesWithChat, activeMatches.length),
+      avgMessagesPerMatch:
+        activeMatches.length === 0 ? 0 : Math.round((totalMessages / activeMatches.length) * 10) / 10,
+      swipes: swipes.length,
+      likes,
+      passes: swipes.filter((s) => s.action === 'pass').length,
+      superlikes: swipes.filter((s) => s.action === 'superlike').length,
+      saves: swipes.filter((s) => s.action === 'save').length,
+      likeToMatchRate: pct(activeMatches.length, likes),
+      openReports,
+      resolvedReports: reports.filter((r) => r.status === 'resolved').length,
+      dismissedReports: reports.filter((r) => r.status === 'dismissed').length,
+      blocks: blocksRes.count ?? 0,
+      reportRatePer1k:
+        profiles.length === 0 ? 0 : Math.round((openReports / profiles.length) * 1000 * 10) / 10,
+      pets: petsRes.count ?? 0,
+      neighborhoods: neighborhoodBreakdown(profiles.map((u) => u.neighborhood)),
+      dau7d: dauIds.size,
+      events7d: events.length,
+      funnel7d: {
+        otpRequested: eventCount('otp_requested'),
+        otpVerified: eventCount('otp_verified'),
+        onboardingPet: eventCount('onboarding_pet_complete'),
+        onboardingParent: eventCount('onboarding_parent_complete'),
+        onboardingPrefs: eventCount('onboarding_prefs_complete'),
+        swipeLike: eventCount('swipe_like') + eventCount('super_like'),
+        matchCreated: eventCount('match_created'),
+        chatSent: eventCount('chat_message_sent'),
+      },
+      daily: buildDailySeries({
+        signups: profiles.map((u) => u.created_at),
+        matches: activeMatches.map((m) => m.created_at),
+        messages: [...messages.map((m) => m.created_at), ...seedMessages.map((m) => m.created_at)],
+        swipes: swipes.map((s) => s.created_at),
+        activeEvents: events.map((e) => ({ at: e.created_at, userId: e.user_id })),
+      }),
+    });
   },
 
   async adminUsers(query = ''): Promise<AdminUserRow[]> {

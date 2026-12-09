@@ -1,4 +1,13 @@
-import { DOG_PROFILES } from '../data/dogs';
+import { TEST_COHORT } from '../data/testCohort';
+import {
+  buildDailySeries,
+  countByOnboarding,
+  countEvents,
+  daysAgoIso,
+  finalizeAdminStats,
+  neighborhoodBreakdown,
+  pct,
+} from './adminHealth';
 import type {
   AdminStats,
   AdminUserRow,
@@ -17,7 +26,8 @@ import type {
   UserStatus,
 } from '../types';
 
-const STORAGE_KEY = 'boop-demo-v1';
+/** Bumped so old 18-dog frontend dumps are cleared on next load. */
+const STORAGE_KEY = 'boop-demo-v2';
 
 interface DemoUser {
   id: string;
@@ -30,6 +40,8 @@ interface DemoUser {
   onboardingStep: OnboardingStep;
   notificationsEnabled: boolean;
   isVerified: boolean;
+  /** QA cohort parents seeded into the demo backend (not frontend-only cards). */
+  isTestCohort?: boolean;
   createdAt: string;
   pet?: {
     id: string;
@@ -123,42 +135,96 @@ function ensureAdmin(state: DemoState) {
   const existing = Object.values(state.users).find((u) => u.email === adminEmail || u.phone === '+919999999999');
   if (existing) {
     if (!existing.email) existing.email = adminEmail;
-    return;
+  } else {
+    const id = 'user_admin_boop';
+    state.users[id] = {
+      id,
+      phone: '+919999999999',
+      email: 'admin@boop.app',
+      role: 'admin',
+      status: 'active',
+      city: 'Mumbai',
+      neighborhood: 'Bandra',
+      onboardingStep: 'done',
+      notificationsEnabled: true,
+      isVerified: true,
+      createdAt: new Date().toISOString(),
+      pet: {
+        id: 'pet_admin',
+        name: 'Admin Pup',
+        breed: 'Boop Collie',
+        age: 3,
+        size: 'medium',
+        energy: 'moderate',
+        bio: 'Keeping the park safe.',
+        traits: ['Moderator'],
+        purposes: ['park-buddy'],
+        photos: ['https://images.unsplash.com/photo-1587300003388-59208cc962cb?w=600&q=80'],
+      },
+      parent: {
+        name: 'Boop Admin',
+        age: 30,
+        bio: 'Ops',
+        interests: [],
+        photo: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=200&q=80',
+      },
+      prefs: { maxDistanceKm: 25, purposes: [] },
+    };
   }
-  const id = 'user_admin_boop';
-  state.users[id] = {
-    id,
-    phone: '+919999999999',
-    email: 'admin@boop.app',
-    role: 'admin',
-    status: 'active',
-    city: 'Mumbai',
-    neighborhood: 'Bandra',
-    onboardingStep: 'done',
-    notificationsEnabled: true,
-    isVerified: true,
-    createdAt: new Date().toISOString(),
-    pet: {
-      id: 'pet_admin',
-      name: 'Admin Pup',
-      breed: 'Boop Collie',
-      age: 3,
-      size: 'medium',
-      energy: 'moderate',
-      bio: 'Keeping the park safe.',
-      traits: ['Moderator'],
-      purposes: ['park-buddy'],
-      photos: ['https://images.unsplash.com/photo-1587300003388-59208cc962cb?w=600&q=80'],
-    },
-    parent: {
-      name: 'Boop Admin',
-      age: 30,
-      bio: 'Ops',
-      interests: [],
-      photo: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=200&q=80',
-    },
-    prefs: { maxDistanceKm: 25, purposes: [] },
-  };
+  ensureTestCohort(state);
+}
+
+/** Persist 5 real Mumbai test parents into the demo backend (discover + admin). */
+function ensureTestCohort(state: DemoState) {
+  const now = Date.now();
+  for (let i = 0; i < TEST_COHORT.length; i += 1) {
+    const c = TEST_COHORT[i];
+    const existing = state.users[c.userId];
+    if (existing) {
+      existing.isTestCohort = true;
+      continue;
+    }
+    state.users[c.userId] = {
+      id: c.userId,
+      phone: c.phone,
+      role: 'user',
+      status: 'active',
+      city: 'Mumbai',
+      neighborhood: c.neighborhood,
+      onboardingStep: 'done',
+      notificationsEnabled: true,
+      isVerified: true,
+      isTestCohort: true,
+      createdAt: new Date(now - (i + 1) * 36e5).toISOString(),
+      pet: {
+        id: c.petId,
+        name: c.pet.name,
+        breed: c.pet.breed,
+        age: c.pet.age,
+        size: c.pet.size,
+        energy: c.pet.energy,
+        trainingLevel: c.pet.trainingLevel,
+        bio: c.pet.bio,
+        traits: c.pet.traits,
+        purposes: c.pet.purposes,
+        photos: c.pet.photos,
+      },
+      parent: {
+        name: c.parent.name,
+        age: c.parent.age,
+        bio: c.parent.bio,
+        interests: c.parent.interests,
+        photo: c.parent.photo,
+      },
+      prefs: { maxDistanceKm: 25, purposes: [] },
+    };
+    state.events.push({
+      eventName: 'onboarding_prefs_complete',
+      userId: c.userId,
+      properties: { testCohort: true },
+      createdAt: new Date(now - (i + 1) * 36e5).toISOString(),
+    });
+  }
 }
 
 function toUserProfile(u: DemoUser): UserProfile {
@@ -281,6 +347,11 @@ export const demoApi = {
     const normalized = `+91${digits || '0000000000'}`;
     const code = makeOtpCode();
     state.pendingOtp = { email: normalized, code };
+    state.events.push({
+      eventName: 'otp_requested',
+      properties: { phone: normalized },
+      createdAt: new Date().toISOString(),
+    });
     save(state);
     return { ok: true, demoCode: code };
   },
@@ -338,6 +409,8 @@ export const demoApi = {
 
   async getCurrentUser(): Promise<UserProfile | null> {
     const state = load();
+    ensureAdmin(state);
+    save(state);
     if (!state.sessionUserId) return null;
     const user = state.users[state.sessionUserId];
     return user ? toUserProfile(user) : null;
@@ -455,6 +528,8 @@ export const demoApi = {
 
   async getFeed(): Promise<DogProfile[]> {
     const state = load();
+    ensureAdmin(state);
+    save(state);
     const uid_ = state.sessionUserId!;
     const user = state.users[uid_];
     const prefs = user?.prefs ?? { maxDistanceKm: 10, purposes: [] as MeetPurpose[] };
@@ -467,8 +542,18 @@ export const demoApi = {
       })
     );
 
+    const cohortDistance = new Map(TEST_COHORT.map((c) => [c.userId, c.distanceKm]));
+
+    // Discover is backed only by real persisted users (admin + 5 test cohort + anyone who signs up).
     const realDogs: DogProfile[] = Object.values(state.users)
-      .filter((u) => u.id !== uid_ && u.onboardingStep === 'done' && u.status === 'active' && u.pet)
+      .filter(
+        (u) =>
+          u.id !== uid_ &&
+          u.role !== 'admin' &&
+          u.onboardingStep === 'done' &&
+          u.status === 'active' &&
+          u.pet
+      )
       .filter((u) => !blocked.has(u.id))
       .map((u) => ({
         id: u.pet!.id,
@@ -482,7 +567,7 @@ export const demoApi = {
         photos: u.pet!.photos,
         traits: u.pet!.traits,
         purposes: u.pet!.purposes,
-        distanceKm: 1 + Math.random() * 8,
+        distanceKm: cohortDistance.get(u.id) ?? 1 + Math.random() * 8,
         ownerId: u.id,
         isSeed: false,
         owner: {
@@ -494,15 +579,7 @@ export const demoApi = {
         },
       }));
 
-    const seedTraining: TrainingLevel[] = ['good-recall', 'leash-manners', 'puppy-basics', 'advanced', 'not-started'];
-    const seeds: DogProfile[] = DOG_PROFILES.map((d, index) => ({
-      ...d,
-      trainingLevel: seedTraining[index % seedTraining.length],
-      isSeed: true,
-      ownerId: `seed_${d.id}`,
-    }));
-
-    return [...realDogs, ...seeds]
+    return realDogs
       .filter((d) => !swiped.has(d.id))
       .filter((d) => {
         const keys = [d.ownerId, d.id].filter((key): key is string => Boolean(key));
@@ -541,8 +618,10 @@ export const demoApi = {
     let match: Match | undefined;
 
     if (action === 'like' || action === 'superlike') {
-      if (dog.isSeed) {
-        isMatch = Math.random() < 0.4;
+      const targetUser = dog.ownerId ? state.users[dog.ownerId] : undefined;
+      if (dog.isSeed || targetUser?.isTestCohort) {
+        // Test cohort always boops back so QA can exercise match + chat.
+        isMatch = true;
       } else if (dog.ownerId) {
         const myPetId = state.users[swiperId]?.pet?.id;
         if (myPetId) {
@@ -557,19 +636,20 @@ export const demoApi = {
 
       if (isMatch) {
         const matchId = uid('match');
+        const treatAsSeedChat = !!(dog.isSeed || targetUser?.isTestCohort);
         match = {
           id: matchId,
-          dog,
+          dog: { ...dog, isSeed: treatAsSeedChat },
           matchedAt: new Date().toISOString(),
-          isSeed: !!dog.isSeed,
+          isSeed: treatAsSeedChat,
           otherUserId: dog.ownerId,
         };
         state.matches.unshift({
           id: matchId,
           userId: swiperId,
-          dog,
+          dog: match.dog,
           matchedAt: match.matchedAt,
-          isSeed: !!dog.isSeed,
+          isSeed: treatAsSeedChat,
           otherUserId: dog.ownerId,
         });
         state.messages[matchId] = [
@@ -741,17 +821,87 @@ export const demoApi = {
   // ─── Admin ─────────────────────────────────────────────
   async adminStats(): Promise<AdminStats> {
     const state = load();
-    return {
-      users: Object.keys(state.users).length,
-      activeUsers: Object.values(state.users).filter((u) => u.status === 'active').length,
-      matches: state.matches.filter((m) => !m.unmatched).length,
-      messages: Object.values(state.messages).reduce((n, arr) => n + arr.length, 0),
-      openReports: state.reports.filter((r) => r.status === 'open').length,
-    };
+    ensureAdmin(state);
+    save(state);
+    const users = Object.values(state.users);
+    const since7d = daysAgoIso(7);
+    const since30d = daysAgoIso(30);
+    const activeMatches = state.matches.filter((m) => !m.unmatched);
+    const messageEntries = Object.entries(state.messages);
+    const messageCount = messageEntries.reduce((n, [, arr]) => n + arr.length, 0);
+    const messageAts = messageEntries.flatMap(([, arr]) => arr.map((m) => m.timestamp));
+    const matchesWithChat = activeMatches.filter((m) => (state.messages[m.id] ?? []).length > 0).length;
+    const likes = state.swipes.filter((s) => s.action === 'like' || s.action === 'superlike').length;
+    const passes = state.swipes.filter((s) => s.action === 'pass').length;
+    const superlikes = state.swipes.filter((s) => s.action === 'superlike').length;
+    const saves = state.swipes.filter((s) => s.action === 'save').length;
+    const openReports = state.reports.filter((r) => r.status === 'open').length;
+    const events7d = state.events.filter((e) => e.createdAt >= since7d);
+    const dauIds = new Set(events7d.map((e) => e.userId).filter(Boolean) as string[]);
+
+    return finalizeAdminStats({
+      users: users.length,
+      activeUsers: users.filter((u) => u.status === 'active').length,
+      suspendedUsers: users.filter((u) => u.status === 'suspended').length,
+      bannedUsers: users.filter((u) => u.status === 'banned').length,
+      verifiedUsers: users.filter((u) => u.isVerified).length,
+      newUsers7d: users.filter((u) => u.createdAt >= since7d).length,
+      newUsers30d: users.filter((u) => u.createdAt >= since30d).length,
+      onboarding: countByOnboarding(users.map((u) => u.onboardingStep)),
+      onboardingCompletionRate: pct(users.filter((u) => u.onboardingStep === 'done').length, users.length),
+      matches: activeMatches.length,
+      matches7d: activeMatches.filter((m) => m.matchedAt >= since7d).length,
+      realMatches: activeMatches.filter((m) => !m.isSeed).length,
+      seedMatches: activeMatches.filter((m) => m.isSeed).length,
+      messages: messageCount,
+      messages7d: messageAts.filter((t) => t >= since7d).length,
+      matchesWithChat,
+      chatActivationRate: pct(matchesWithChat, activeMatches.length),
+      avgMessagesPerMatch:
+        activeMatches.length === 0
+          ? 0
+          : Math.round((messageCount / activeMatches.length) * 10) / 10,
+      swipes: state.swipes.length,
+      likes,
+      passes,
+      superlikes,
+      saves,
+      likeToMatchRate: pct(activeMatches.length, likes),
+      openReports,
+      resolvedReports: state.reports.filter((r) => r.status === 'resolved').length,
+      dismissedReports: state.reports.filter((r) => r.status === 'dismissed').length,
+      blocks: state.blocks.length,
+      reportRatePer1k: users.length === 0 ? 0 : Math.round((openReports / users.length) * 1000 * 10) / 10,
+      pets: users.filter((u) => u.pet).length,
+      neighborhoods: neighborhoodBreakdown(users.map((u) => u.neighborhood)),
+      dau7d: dauIds.size,
+      events7d: events7d.length,
+      funnel7d: {
+        otpRequested: countEvents(state.events, 'otp_requested', since7d),
+        otpVerified: countEvents(state.events, 'otp_verified', since7d),
+        onboardingPet: countEvents(state.events, 'onboarding_pet_complete', since7d),
+        onboardingParent: countEvents(state.events, 'onboarding_parent_complete', since7d),
+        onboardingPrefs: countEvents(state.events, 'onboarding_prefs_complete', since7d),
+        swipeLike: countEvents(state.events, 'swipe_like', since7d) + countEvents(state.events, 'super_like', since7d),
+        matchCreated: countEvents(state.events, 'match_created', since7d),
+        chatSent: countEvents(state.events, 'chat_message_sent', since7d),
+      },
+      daily: buildDailySeries({
+        signups: users.map((u) => u.createdAt),
+        matches: activeMatches.map((m) => m.matchedAt),
+        messages: messageAts,
+        swipes: state.events
+          .filter((e) => ['swipe_like', 'swipe_pass', 'super_like', 'save'].includes(e.eventName))
+          .map((e) => e.createdAt),
+        activeEvents: state.events.map((e) => ({ at: e.createdAt, userId: e.userId })),
+      }),
+    });
   },
 
   async adminUsers(query = ''): Promise<AdminUserRow[]> {
     const state = load();
+    ensureAdmin(state);
+    save(state);
     const q = query.toLowerCase();
     return Object.values(state.users)
       .filter(

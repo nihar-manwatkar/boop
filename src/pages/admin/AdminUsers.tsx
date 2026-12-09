@@ -32,11 +32,41 @@ export default function AdminUsers() {
     }
   };
 
+  const summary = {
+    total: users.length,
+    active: users.filter((u) => u.status === 'active').length,
+    suspended: users.filter((u) => u.status === 'suspended').length,
+    banned: users.filter((u) => u.status === 'banned').length,
+    verified: users.filter((u) => u.isVerified).length,
+    incomplete: users.filter((u) => u.onboardingStep !== 'done').length,
+  };
+
   return (
     <div>
       <h1>Users</h1>
       <p className="admin-sub">Search, verify, suspend, or ban accounts.</p>
       {error && <div className="error-banner">{error}</div>}
+
+      <div className="admin-inline-stats" style={{ marginBottom: 16, borderTop: 'none', paddingTop: 0 }}>
+        <span>
+          Shown: <strong>{summary.total}</strong>
+        </span>
+        <span>
+          Active: <strong>{summary.active}</strong>
+        </span>
+        <span>
+          Verified: <strong>{summary.verified}</strong>
+        </span>
+        <span>
+          Incomplete onboarding: <strong>{summary.incomplete}</strong>
+        </span>
+        <span>
+          Suspended: <strong>{summary.suspended}</strong>
+        </span>
+        <span>
+          Banned: <strong>{summary.banned}</strong>
+        </span>
+      </div>
 
       <div className="admin-toolbar">
         <input

@@ -23,11 +23,27 @@ export default function AdminReports() {
     await load();
   };
 
+  const open = reports.filter((r) => r.status === 'open').length;
+  const resolved = reports.filter((r) => r.status === 'resolved').length;
+  const dismissed = reports.filter((r) => r.status === 'dismissed').length;
+
   return (
     <div>
       <h1>Reports</h1>
-      <p className="admin-sub">Moderation queue — resolve or dismiss.</p>
+      <p className="admin-sub">Moderation queue — resolve or dismiss. Open items are the park’s safety debt.</p>
       {error && <div className="error-banner">{error}</div>}
+
+      <div className="admin-inline-stats" style={{ marginBottom: 16, borderTop: 'none', paddingTop: 0 }}>
+        <span>
+          Open: <strong>{open}</strong>
+        </span>
+        <span>
+          Resolved: <strong>{resolved}</strong>
+        </span>
+        <span>
+          Dismissed: <strong>{dismissed}</strong>
+        </span>
+      </div>
 
       {reports.length === 0 ? (
         <p className="muted">No reports yet. Nice and quiet.</p>

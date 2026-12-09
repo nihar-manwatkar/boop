@@ -112,10 +112,75 @@ export interface AdminUserRow {
   parentName?: string;
 }
 
-export interface AdminStats {
-  users: number;
-  activeUsers: number;
+export interface AdminNeighborhoodStat {
+  name: string;
+  count: number;
+}
+
+export interface AdminDailyPoint {
+  date: string;
+  signups: number;
   matches: number;
   messages: number;
+  swipes: number;
+  activeUsers: number;
+}
+
+export interface AdminFunnelStats {
+  otpRequested: number;
+  otpVerified: number;
+  onboardingPet: number;
+  onboardingParent: number;
+  onboardingPrefs: number;
+  swipeLike: number;
+  matchCreated: number;
+  chatSent: number;
+}
+
+export interface AdminStats {
+  generatedAt: string;
+  healthScore: number;
+  healthLabel: 'Strong' | 'Stable' | 'Watch' | 'Critical';
+
+  users: number;
+  activeUsers: number;
+  suspendedUsers: number;
+  bannedUsers: number;
+  verifiedUsers: number;
+  newUsers7d: number;
+  newUsers30d: number;
+
+  onboarding: Record<OnboardingStep, number>;
+  onboardingCompletionRate: number;
+
+  matches: number;
+  matches7d: number;
+  realMatches: number;
+  seedMatches: number;
+  messages: number;
+  messages7d: number;
+  matchesWithChat: number;
+  chatActivationRate: number;
+  avgMessagesPerMatch: number;
+
+  swipes: number;
+  likes: number;
+  passes: number;
+  superlikes: number;
+  saves: number;
+  likeToMatchRate: number;
+
   openReports: number;
+  resolvedReports: number;
+  dismissedReports: number;
+  blocks: number;
+  reportRatePer1k: number;
+
+  pets: number;
+  neighborhoods: AdminNeighborhoodStat[];
+
+  dau7d: number;
+  events7d: number;
+  funnel7d: AdminFunnelStats;
+  daily: AdminDailyPoint[];
 }
