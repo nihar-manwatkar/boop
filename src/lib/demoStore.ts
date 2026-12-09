@@ -105,6 +105,19 @@ function save(state: DemoState) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
+const ADMIN_PASS_KEY = 'boop-demo-admin-pass';
+
+async function hashSecret(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function makeOtpCode(): string {
+  const value = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
+  return String(value).padStart(6, '0');
+}
+
 function ensureAdmin(state: DemoState) {
   const adminEmail = 'admin@boop.app';
   const existing = Object.values(state.users).find((u) => u.email === adminEmail || u.phone === '+919999999999');
@@ -212,8 +225,24 @@ export const demoApi = {
     ensureAdmin(state);
     const digits = phone.replace(/\D/g, '').slice(-10);
     const normalized = `+91${digits}`;
+    const trimmedPassword = password.trim();
 
-    if (normalized !== '+919999999999' || password !== 'boopadmin') {
+    if (normalized !== '+919999999999' || trimmedPassword.length < 8) {
+      state.events.push({
+        eventName: 'admin_login_failed',
+        properties: { phone: normalized },
+        createdAt: new Date().toISOString(),
+      });
+      save(state);
+      throw new Error('Invalid admin phone or password');
+    }
+
+    const passwordHash = await hashSecret(trimmedPassword);
+    const storedHash = localStorage.getItem(ADMIN_PASS_KEY);
+    if (!storedHash) {
+      // First successful claim sets the admin password — nothing is hardcoded in source.
+      localStorage.setItem(ADMIN_PASS_KEY, passwordHash);
+    } else if (storedHash !== passwordHash) {
       state.events.push({
         eventName: 'admin_login_failed',
         properties: { phone: normalized },
@@ -250,7 +279,7 @@ export const demoApi = {
     ensureAdmin(state);
     const digits = phone.replace(/\D/g, '').slice(-10);
     const normalized = `+91${digits || '0000000000'}`;
-    const code = '123456';
+    const code = makeOtpCode();
     state.pendingOtp = { email: normalized, code };
     save(state);
     return { ok: true, demoCode: code };
@@ -261,8 +290,9 @@ export const demoApi = {
     ensureAdmin(state);
     const digits = phone.replace(/\D/g, '').slice(-10);
     const normalized = `+91${digits || '0000000000'}`;
-    if (code.trim() !== '123456') {
-      throw new Error('Invalid OTP. Use 123456 for now.');
+    const expected = state.pendingOtp?.email === normalized ? state.pendingOtp.code : null;
+    if (!expected || code.trim() !== expected) {
+      throw new Error('Invalid or expired OTP. Request a new code.');
     }
 
     let user = Object.values(state.users).find((u) => u.phone === normalized);
