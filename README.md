@@ -14,7 +14,7 @@ npm run dev
 1. Open the app → sign in with any Indian mobile number  
 2. Use the one-time code shown on screen after you request OTP  
 3. Complete pet → parent → prefs onboarding  
-4. Swipe the Mumbai seed feed, match, and chat  
+4. Swipe the **5 real Mumbai test parents** (Bruno, Mochi, Cookie, Raja, Luna) — they live in the demo backend and show up in `/admin` Users  
 
 **Admin panel (demo):** open `/admin` → use the admin mobile number (`9999999999`). The first login sets your password; later logins reuse that password.
 
@@ -24,6 +24,7 @@ npm run dev
 2. Run SQL in order:
    - [`supabase/migrations/001_initial.sql`](supabase/migrations/001_initial.sql)
    - [`supabase/migrations/002_seed_catalog.sql`](supabase/migrations/002_seed_catalog.sql)
+   - later migrations through [`007_five_test_profiles.sql`](supabase/migrations/007_five_test_profiles.sql) (trims seed catalog to 5 QA profiles)
 3. Enable **Phone** auth and connect Twilio / MSG91 (or another SMS provider)  
 4. Copy `.env.example` → `.env.local` and set:
 
