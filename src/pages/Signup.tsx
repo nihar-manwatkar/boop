@@ -10,10 +10,21 @@ export default function Signup() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  const handleSignup = (e: React.FormEvent) => {
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
-    signup(email || 'demo@boop.app', name || 'Pet Parent');
-    navigate('/setup');
+    setLoading(true);
+    setError(null);
+    try {
+      await signup(email || 'demo@boop.app', name || 'Pet Parent');
+      navigate('/setup');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create account');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -61,8 +72,10 @@ export default function Signup() {
           />
         </div>
 
-        <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: 8 }}>
-          Create Account
+        {error && <p style={{ color: 'var(--pass)', fontSize: 14, marginTop: 4 }}>{error}</p>}
+
+        <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: 8 }} disabled={loading}>
+          {loading ? 'Creating…' : 'Create Account'}
         </button>
       </form>
 

@@ -9,12 +9,21 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  const handleLogin = (e: React.FormEvent) => {
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    login(email || 'demo@boop.app');
-    const saved = localStorage.getItem('boop-state');
-    const setupComplete = saved ? JSON.parse(saved).user?.setupComplete : false;
-    navigate(setupComplete ? '/discover' : '/setup');
+    setLoading(true);
+    setError(null);
+    try {
+      const profile = await login(email || 'demo@boop.app');
+      navigate(profile.setupComplete ? '/discover' : '/setup');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not log in');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -52,8 +61,10 @@ export default function Login() {
           />
         </div>
 
-        <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: 8 }}>
-          Log In
+        {error && <p style={{ color: 'var(--pass)', fontSize: 14, marginTop: 4 }}>{error}</p>}
+
+        <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: 8 }} disabled={loading}>
+          {loading ? 'Logging in…' : 'Log In'}
         </button>
       </form>
 

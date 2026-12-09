@@ -10,6 +10,8 @@ import Discover from './pages/Discover';
 import Matches from './pages/Matches';
 import Chat from './pages/Chat';
 import Profile from './pages/Profile';
+import AdminLogin from './pages/admin/AdminLogin';
+import AdminDashboard from './pages/admin/AdminDashboard';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isLoggedIn } = useApp();
@@ -18,14 +20,15 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 function AppRoutes() {
-  const { isLoggedIn } = useApp();
+  const { isLoggedIn, user } = useApp();
+  const authedHome = user.setupComplete ? '/discover' : '/setup';
 
   return (
     <AnimatePresence mode="wait">
       <Routes>
         <Route path="/" element={<Splash />} />
-        <Route path="/login" element={isLoggedIn ? <Navigate to="/discover" /> : <Login />} />
-        <Route path="/signup" element={isLoggedIn ? <Navigate to="/discover" /> : <Signup />} />
+        <Route path="/login" element={isLoggedIn ? <Navigate to={authedHome} /> : <Login />} />
+        <Route path="/signup" element={isLoggedIn ? <Navigate to={authedHome} /> : <Signup />} />
         <Route
           path="/setup"
           element={
@@ -66,6 +69,8 @@ function AppRoutes() {
             </ProtectedRoute>
           }
         />
+        <Route path="/admin/login" element={<AdminLogin />} />
+        <Route path="/admin" element={<AdminDashboard />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AnimatePresence>
