@@ -9,6 +9,7 @@ export default function Signup() {
   const { requestOtp, verifyOtp, error, clearError } = useApp();
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
+  const [demoCode, setDemoCode] = useState<string | null>(null);
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [loading, setLoading] = useState(false);
 
@@ -20,7 +21,8 @@ export default function Signup() {
     }
     setLoading(true);
     try {
-      await requestOtp(phone);
+      const result = await requestOtp(phone);
+      setDemoCode(result.demoCode ?? null);
       setOtp('');
       setStep('otp');
     } catch {
@@ -59,9 +61,11 @@ export default function Signup() {
           <p>Find playdates for your pup in Mumbai</p>
         </div>
 
-        <div className="demo-banner">
-          Dev signup — any number, OTP is always <strong>123456</strong>
-        </div>
+        {demoCode && step === 'otp' && (
+          <div className="demo-banner">
+            Your one-time code is <strong>{demoCode}</strong>
+          </div>
+        )}
 
         {error && <div className="error-banner">{error}</div>}
 
@@ -97,7 +101,7 @@ export default function Signup() {
                 className="form-input"
                 type="text"
                 inputMode="numeric"
-                placeholder="123456"
+                placeholder="6-digit code"
                 value={otp}
                 onChange={(e) => setOtp(e.target.value)}
                 required

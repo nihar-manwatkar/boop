@@ -1803,6 +1803,13 @@ textarea.form-input {
   color: var(--forest);
 }
 
+.admin-login-hint {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  margin: 0 0 14px;
+}
+
 .admin-login-brand p {
   margin: 0;
   font-size: 0.9rem;
