@@ -49,8 +49,8 @@ update public.profiles set role = 'admin' where phone = '+91XXXXXXXXXX';
 | Discover | Like / pass / super like / save · filters · mutual match |
 | Chat | Realtime (Supabase) or seeded auto-replies · icebreakers |
 | Safety | Report · block · unmatch |
-| Admin | Users, verify/suspend/ban, report queue, metrics |
-| Analytics | Funnel events (`otp_*`, `onboarding_*`, `swipe_*`, `match_created`, …) |
+| Admin | App health dashboard (growth, funnel, engagement, density, trust), users, report queue |
+| Analytics | Funnel events (`otp_*`, `onboarding_*`, `swipe_*`, `match_created`, …) powering admin health |
 
 ## Scripts
 

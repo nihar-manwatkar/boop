@@ -12,8 +12,9 @@ import Matches from './pages/Matches';
 import Chat from './pages/Chat';
 import Profile from './pages/Profile';
 import Notifications from './pages/Notifications';
-import { AdminGate, AdminOverview } from './pages/admin/AdminLayout';
+import { AdminGate } from './pages/admin/AdminLayout';
 import AddToHomeScreenPrompt from './components/AddToHomeScreenPrompt';
+import AdminOverview from './pages/admin/AdminOverview';
 import AdminUsers from './pages/admin/AdminUsers';
 import AdminReports from './pages/admin/AdminReports';
 

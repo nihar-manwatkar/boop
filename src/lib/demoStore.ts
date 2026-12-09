@@ -1,4 +1,13 @@
 import { DOG_PROFILES } from '../data/dogs';
+import {
+  buildDailySeries,
+  countByOnboarding,
+  countEvents,
+  daysAgoIso,
+  finalizeAdminStats,
+  neighborhoodBreakdown,
+  pct,
+} from './adminHealth';
 import type {
   AdminStats,
   AdminUserRow,
@@ -281,6 +290,11 @@ export const demoApi = {
     const normalized = `+91${digits || '0000000000'}`;
     const code = makeOtpCode();
     state.pendingOtp = { email: normalized, code };
+    state.events.push({
+      eventName: 'otp_requested',
+      properties: { phone: normalized },
+      createdAt: new Date().toISOString(),
+    });
     save(state);
     return { ok: true, demoCode: code };
   },
@@ -741,13 +755,79 @@ export const demoApi = {
   // ─── Admin ─────────────────────────────────────────────
   async adminStats(): Promise<AdminStats> {
     const state = load();
-    return {
-      users: Object.keys(state.users).length,
-      activeUsers: Object.values(state.users).filter((u) => u.status === 'active').length,
-      matches: state.matches.filter((m) => !m.unmatched).length,
-      messages: Object.values(state.messages).reduce((n, arr) => n + arr.length, 0),
-      openReports: state.reports.filter((r) => r.status === 'open').length,
-    };
+    const users = Object.values(state.users);
+    const since7d = daysAgoIso(7);
+    const since30d = daysAgoIso(30);
+    const activeMatches = state.matches.filter((m) => !m.unmatched);
+    const messageEntries = Object.entries(state.messages);
+    const messageCount = messageEntries.reduce((n, [, arr]) => n + arr.length, 0);
+    const messageAts = messageEntries.flatMap(([, arr]) => arr.map((m) => m.timestamp));
+    const matchesWithChat = activeMatches.filter((m) => (state.messages[m.id] ?? []).length > 0).length;
+    const likes = state.swipes.filter((s) => s.action === 'like' || s.action === 'superlike').length;
+    const passes = state.swipes.filter((s) => s.action === 'pass').length;
+    const superlikes = state.swipes.filter((s) => s.action === 'superlike').length;
+    const saves = state.swipes.filter((s) => s.action === 'save').length;
+    const openReports = state.reports.filter((r) => r.status === 'open').length;
+    const events7d = state.events.filter((e) => e.createdAt >= since7d);
+    const dauIds = new Set(events7d.map((e) => e.userId).filter(Boolean) as string[]);
+
+    return finalizeAdminStats({
+      users: users.length,
+      activeUsers: users.filter((u) => u.status === 'active').length,
+      suspendedUsers: users.filter((u) => u.status === 'suspended').length,
+      bannedUsers: users.filter((u) => u.status === 'banned').length,
+      verifiedUsers: users.filter((u) => u.isVerified).length,
+      newUsers7d: users.filter((u) => u.createdAt >= since7d).length,
+      newUsers30d: users.filter((u) => u.createdAt >= since30d).length,
+      onboarding: countByOnboarding(users.map((u) => u.onboardingStep)),
+      onboardingCompletionRate: pct(users.filter((u) => u.onboardingStep === 'done').length, users.length),
+      matches: activeMatches.length,
+      matches7d: activeMatches.filter((m) => m.matchedAt >= since7d).length,
+      realMatches: activeMatches.filter((m) => !m.isSeed).length,
+      seedMatches: activeMatches.filter((m) => m.isSeed).length,
+      messages: messageCount,
+      messages7d: messageAts.filter((t) => t >= since7d).length,
+      matchesWithChat,
+      chatActivationRate: pct(matchesWithChat, activeMatches.length),
+      avgMessagesPerMatch:
+        activeMatches.length === 0
+          ? 0
+          : Math.round((messageCount / activeMatches.length) * 10) / 10,
+      swipes: state.swipes.length,
+      likes,
+      passes,
+      superlikes,
+      saves,
+      likeToMatchRate: pct(activeMatches.length, likes),
+      openReports,
+      resolvedReports: state.reports.filter((r) => r.status === 'resolved').length,
+      dismissedReports: state.reports.filter((r) => r.status === 'dismissed').length,
+      blocks: state.blocks.length,
+      reportRatePer1k: users.length === 0 ? 0 : Math.round((openReports / users.length) * 1000 * 10) / 10,
+      pets: users.filter((u) => u.pet).length,
+      neighborhoods: neighborhoodBreakdown(users.map((u) => u.neighborhood)),
+      dau7d: dauIds.size,
+      events7d: events7d.length,
+      funnel7d: {
+        otpRequested: countEvents(state.events, 'otp_requested', since7d),
+        otpVerified: countEvents(state.events, 'otp_verified', since7d),
+        onboardingPet: countEvents(state.events, 'onboarding_pet_complete', since7d),
+        onboardingParent: countEvents(state.events, 'onboarding_parent_complete', since7d),
+        onboardingPrefs: countEvents(state.events, 'onboarding_prefs_complete', since7d),
+        swipeLike: countEvents(state.events, 'swipe_like', since7d) + countEvents(state.events, 'super_like', since7d),
+        matchCreated: countEvents(state.events, 'match_created', since7d),
+        chatSent: countEvents(state.events, 'chat_message_sent', since7d),
+      },
+      daily: buildDailySeries({
+        signups: users.map((u) => u.createdAt),
+        matches: activeMatches.map((m) => m.matchedAt),
+        messages: messageAts,
+        swipes: state.events
+          .filter((e) => ['swipe_like', 'swipe_pass', 'super_like', 'save'].includes(e.eventName))
+          .map((e) => e.createdAt),
+        activeEvents: state.events.map((e) => ({ at: e.createdAt, userId: e.userId })),
+      }),
+    });
   },
 
   async adminUsers(query = ''): Promise<AdminUserRow[]> {
