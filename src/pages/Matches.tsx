@@ -1,42 +1,97 @@
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import BottomNav from '../components/BottomNav';
+import type { Match } from '../types';
+
+interface ChatPreview {
+  lastMessage: string;
+  unread: number;
+}
 
 export default function Matches() {
   const navigate = useNavigate();
-  const { matches } = useApp();
+  const { matches, getMessages, track } = useApp();
+  const [previews, setPreviews] = useState<Record<string, ChatPreview>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadPreviews() {
+      const next: Record<string, ChatPreview> = {};
+      await Promise.all(
+        matches.map(async (match) => {
+          const msgs = await getMessages(match.id, match.isSeed);
+          const last = msgs[msgs.length - 1];
+          const unreadFromThem = msgs.filter((m) => m.sender === 'them').length;
+          next[match.id] = {
+            lastMessage: last?.text ?? 'Say hi and plan a sniff!',
+            unread: last?.sender === 'them' ? Math.min(unreadFromThem, 9) : msgs.length === 0 ? 1 : 0,
+          };
+        })
+      );
+      if (!cancelled) setPreviews(next);
+    }
+
+    if (matches.length > 0) loadPreviews();
+    else setPreviews({});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [matches, getMessages]);
+
+  const openChat = (match: Match) => {
+    void track('chats_row_tap', { matchId: match.id });
+    navigate(`/chat/${match.id}`);
+  };
 
   return (
     <div className="app-shell">
-      <div className="page matches-page">
-        <h2 className="page-title">Matches</h2>
-        <p className="page-subtitle">
-          {matches.length} boop{matches.length !== 1 ? 's' : ''} so far
-        </p>
+      <header className="chats-hero">
+        <h2 className="page-title">Chats</h2>
+        {matches.length > 0 ? (
+          <div className="chats-avatars" onScroll={() => void track('chats_avatar_scroll')}>
+            {matches.map((match) => (
+              <button
+                key={`avatar-${match.id}`}
+                className="chat-avatar-item"
+                onClick={() => openChat(match)}
+                aria-label={match.dog.name}
+              >
+                <div className="chat-avatar-frame">
+                  <img src={match.dog.photos[0]} alt="" />
+                  <span className="chat-avatar-active" />
+                </div>
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </header>
 
+      <div className="chats-sheet">
         {matches.length === 0 ? (
           <div className="empty-state">
-            <div className="emoji">💛</div>
-            <h3>No matches yet</h3>
+            <div className="emoji">💬</div>
+            <h3>No chats yet</h3>
             <p>Keep swiping to find play dates for your pup!</p>
           </div>
         ) : (
-          matches.map((match) => (
-            <div
-              key={match.id}
-              className="match-item"
-              onClick={() => navigate(`/chat/${match.dog.id}`)}
-            >
-              <img src={match.dog.photos[0]} alt={match.dog.name} />
-              <div className="match-item-info">
-                <h4>{match.dog.name}</h4>
-                <p>
-                  {match.dog.owner.name} · {match.dog.owner.neighborhood}
-                </p>
+          matches.map((match) => {
+            const preview = previews[match.id];
+            return (
+              <div key={match.id} className="match-item" onClick={() => openChat(match)}>
+                <img src={match.dog.photos[0]} alt="" />
+                <div className="match-item-info">
+                  <h4>{match.dog.name}</h4>
+                  <p>{preview?.lastMessage ?? 'Loading…'}</p>
+                </div>
+                {preview && preview.unread > 0 ? (
+                  <span className="chat-unread-badge">{preview.unread}</span>
+                ) : null}
               </div>
-              <span style={{ marginLeft: 'auto', color: 'var(--accent)', fontSize: 20 }}>💬</span>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
       <BottomNav />

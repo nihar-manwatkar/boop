@@ -1,29 +1,55 @@
+import { useRef } from 'react';
 import { motion, useMotionValue, useTransform, type PanInfo } from 'framer-motion';
+import { MapPin } from 'lucide-react';
 import type { DogProfile } from '../types';
-import { PURPOSE_LABELS } from '../data/purposes';
 
 interface SwipeCardProps {
   dog: DogProfile;
   onSwipe: (direction: 'left' | 'right') => void;
+  onOpen?: () => void;
   isTop: boolean;
   index: number;
 }
 
 const SWIPE_THRESHOLD = 100;
 
-export default function SwipeCard({ dog, onSwipe, isTop, index }: SwipeCardProps) {
+const ENERGY_LABELS: Record<DogProfile['energy'], string> = {
+  chill: 'Chill',
+  moderate: 'Moderate',
+  high: 'High Energy',
+};
+
+const SIZE_LABELS: Record<DogProfile['size'], string> = {
+  small: 'Small',
+  medium: 'Medium',
+  large: 'Large',
+};
+
+export default function SwipeCard({ dog, onSwipe, onOpen, isTop, index }: SwipeCardProps) {
   const x = useMotionValue(0);
   const rotate = useTransform(x, [-200, 200], [-18, 18]);
   const likeOpacity = useTransform(x, [0, 80], [0, 1]);
   const nopeOpacity = useTransform(x, [-80, 0], [1, 0]);
+  const dragged = useRef(false);
 
   const handleDragEnd = (_: unknown, info: PanInfo) => {
+    dragged.current = Math.abs(info.offset.x) > 8 || Math.abs(info.offset.y) > 8;
     if (info.offset.x > SWIPE_THRESHOLD) {
       onSwipe('right');
     } else if (info.offset.x < -SWIPE_THRESHOLD) {
       onSwipe('left');
     }
+    requestAnimationFrame(() => {
+      dragged.current = false;
+    });
   };
+
+  const handleTap = () => {
+    if (!isTop || dragged.current) return;
+    onOpen?.();
+  };
+
+  const traitPills = [dog.breed, ENERGY_LABELS[dog.energy], SIZE_LABELS[dog.size]];
 
   return (
     <motion.div
@@ -38,7 +64,22 @@ export default function SwipeCard({ dog, onSwipe, isTop, index }: SwipeCardProps
       drag={isTop ? 'x' : false}
       dragConstraints={{ left: 0, right: 0 }}
       dragElastic={0.9}
+      dragListener={isTop}
       onDragEnd={isTop ? handleDragEnd : undefined}
+      onTap={isTop ? handleTap : undefined}
+      role={isTop ? 'button' : undefined}
+      tabIndex={isTop ? 0 : undefined}
+      aria-label={isTop ? `Open ${dog.name}'s profile` : undefined}
+      onKeyDown={
+        isTop
+          ? (event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                onOpen?.();
+              }
+            }
+          : undefined
+      }
       initial={{ scale: 0.95, opacity: 0 }}
       animate={{ scale: 1 - index * 0.04, opacity: 1 }}
       exit={{ x: 300, opacity: 0, transition: { duration: 0.3 } }}
@@ -59,30 +100,21 @@ export default function SwipeCard({ dog, onSwipe, isTop, index }: SwipeCardProps
 
       <div className="swipe-card-overlay">
         <div className="swipe-card-info">
-          <h3>
-            {dog.name}, {dog.age}
-          </h3>
-          <div className="breed">
-            {dog.breed} · {dog.distanceKm} km away
+          <div className="swipe-card-location glass-pill">
+            <MapPin size={13} />
+            {dog.owner.neighborhood} · {Number.isFinite(dog.distanceKm) ? dog.distanceKm.toFixed(1) : '—'} km
           </div>
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.92)', marginBottom: 4 }}>{dog.bio}</p>
+          <div className="swipe-name-row">
+            <h3>{dog.name}</h3>
+            <span className="swipe-card-age">{dog.age}</span>
+          </div>
+          {dog.bio && <p className="swipe-card-bio">{dog.bio}</p>}
           <div className="swipe-card-tags">
-            {dog.purposes.slice(0, 3).map((p) => (
-              <span key={p} className="tag purpose">
-                {PURPOSE_LABELS[p]}
+            {traitPills.map((label) => (
+              <span key={label} className="tag">
+                {label}
               </span>
             ))}
-            {dog.traits.slice(0, 2).map((t) => (
-              <span key={t} className="tag">
-                {t}
-              </span>
-            ))}
-          </div>
-          <div className="owner-peek">
-            <img src={dog.owner.photos[0]} alt={dog.owner.name} />
-            <span>
-              {dog.owner.name}, {dog.owner.age} · {dog.owner.neighborhood}
-            </span>
           </div>
         </div>
       </div>

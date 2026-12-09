@@ -1,7 +1,9 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Send } from 'lucide-react';
+import { ArrowLeft, Send, Flag } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import type { ChatMessage } from '../types';
+import SafetySheet, { safetySubjectId } from '../components/SafetySheet';
 
 const QUICK_REPLIES = [
   'Saturday morning works!',
@@ -12,15 +14,45 @@ const QUICK_REPLIES = [
   'Juhu Beach this Sunday?',
 ];
 
+const ICEBREAKERS = [
+  'Where does your pup love to zoom?',
+  'Park or beach for a first meetup?',
+  'Any favorite treats we should bring?',
+];
+
 export default function Chat() {
-  const { dogId } = useParams();
+  const { matchId } = useParams();
   const navigate = useNavigate();
-  const { matches, chats, sendMessage } = useApp();
+  const { matches, getMessages, sendMessage, reportUser, blockUser, unmatch, refreshMatches } = useApp();
   const [text, setText] = useState('');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [showSafety, setShowSafety] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const match = matches.find((m) => m.dog.id === dogId);
-  const messages = match ? chats[match.id] || [] : [];
+  const match = matches.find((m) => m.id === matchId);
+
+  const load = useCallback(async () => {
+    if (!match) return;
+    const msgs = await getMessages(match.id, match.isSeed);
+    setMessages(msgs);
+  }, [match, getMessages]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.matchId === matchId) load();
+    };
+    window.addEventListener('boop-demo-message', handler);
+    const interval = setInterval(load, 4000);
+    return () => {
+      window.removeEventListener('boop-demo-message', handler);
+      clearInterval(interval);
+    };
+  }, [matchId, load]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -32,18 +64,37 @@ export default function Chat() {
         <div className="empty-state" style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
           <p>Match not found</p>
           <button className="btn btn-secondary" style={{ marginTop: 16 }} onClick={() => navigate('/matches')}>
-            Back to Matches
+            Back to Chats
           </button>
         </div>
       </div>
     );
   }
 
-  const handleSend = (msg?: string) => {
+  const handleSend = async (msg?: string) => {
     const toSend = msg || text;
     if (!toSend.trim()) return;
-    sendMessage(match.id, toSend);
     setText('');
+    await sendMessage(match.id, toSend, match.isSeed);
+    await load();
+  };
+
+  const subjectId = safetySubjectId(match.dog, match.otherUserId);
+
+  const handleReport = async (reason: string) => {
+    await reportUser(subjectId, reason, undefined, match.id);
+  };
+
+  const handleBlock = async () => {
+    await blockUser(subjectId);
+    await unmatch(match.id, match.isSeed);
+    await refreshMatches();
+    navigate('/matches');
+  };
+
+  const handleUnmatch = async () => {
+    await unmatch(match.id, match.isSeed);
+    navigate('/matches');
   };
 
   return (
@@ -54,18 +105,30 @@ export default function Chat() {
             <ArrowLeft size={22} />
           </button>
           <img src={match.dog.photos[0]} alt={match.dog.name} />
-          <div>
+          <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 700, color: 'var(--text)' }}>{match.dog.name}</div>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
               {match.dog.owner.name} · {match.dog.owner.neighborhood}
             </div>
           </div>
+          <button className="back-btn" onClick={() => setShowSafety(true)} aria-label="Safety">
+            <Flag size={18} />
+          </button>
         </div>
 
         <div className="chat-messages">
           <div style={{ textAlign: 'center', padding: '12px 0', fontSize: 12, color: 'var(--text-muted)' }}>
-            You matched with {match.dog.name}! Plan your meetup below.
+            You matched with {match.dog.name}! Try an icebreaker:
           </div>
+          {messages.length === 0 && (
+            <div className="chip-row" style={{ justifyContent: 'center', marginBottom: 12 }}>
+              {ICEBREAKERS.map((q) => (
+                <button key={q} className="quick-reply" onClick={() => handleSend(q)}>
+                  {q}
+                </button>
+              ))}
+            </div>
+          )}
           {messages.map((msg) => (
             <div key={msg.id} className={`chat-bubble ${msg.sender}`}>
               {msg.text}
@@ -94,6 +157,17 @@ export default function Chat() {
           </button>
         </div>
       </div>
+
+      {showSafety && (
+        <SafetySheet
+          name={match.dog.owner.name || match.dog.name}
+          showUnmatch
+          onClose={() => setShowSafety(false)}
+          onReport={handleReport}
+          onBlock={handleBlock}
+          onUnmatch={handleUnmatch}
+        />
+      )}
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { PURPOSES } from '../data/purposes';
 
 interface FilterModalProps {
   filters: Filters;
-  onApply: (filters: Filters) => void;
+  onApply: (filters: Filters) => void | Promise<void>;
   onClose: () => void;
 }
 

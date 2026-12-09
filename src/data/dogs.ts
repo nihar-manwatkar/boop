@@ -215,8 +215,8 @@ export const DOG_PROFILES: DogProfile[] = [
     energy: 'moderate',
     bio: 'Long body, short legs, infinite confidence. Digs holes like it is a job.',
     photos: [
-      'https://images.unsplash.com/photo-1612536057832-2ff7ead58167?w=600&q=80',
-      'https://images.unsplash.com/photo-1583336663271-6206d657fbf0?w=600&q=80',
+      'https://images.unsplash.com/photo-1596492784531-6e6eb5ea9993?w=600&q=80',
+      'https://images.unsplash.com/photo-1612195583950-b8fd34c87093?w=600&q=80',
     ],
     traits: ['Brave', 'Stubborn', 'Digging expert'],
     purposes: ['breed-social', 'puppy-social'],

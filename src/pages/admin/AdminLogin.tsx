@@ -1,107 +1,74 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { adminLogin, fetchSetupStatus } from '../../lib/api';
-import { setAdminToken } from './adminSession';
+import BoopLogo from '../../components/BoopLogo';
+import { useApp } from '../../context/AppContext';
 
 export default function AdminLogin() {
   const navigate = useNavigate();
-  const [username, setUsername] = useState('');
+  const { loginAdmin } = useApp();
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [setupMessage, setSetupMessage] = useState('Checking if the dashboard is ready…');
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const setup = await fetchSetupStatus();
-        if (cancelled) return;
-        setReady(setup.ready);
-        setSetupMessage(setup.message);
-      } catch {
-        if (cancelled) return;
-        setReady(false);
-        setSetupMessage(
-          'Boop is live, but the backend is still finishing setup. Confirm Publish in Cursor, add your ops username/password in the secure form, then refresh.',
-        );
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
+    setLoading(true);
     try {
-      const { token } = await adminLogin(username, password);
-      setAdminToken(token);
-      navigate('/admin');
+      await loginAdmin(phone, password);
+      navigate('/admin', { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not sign in');
+      setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="admin-shell admin-login-shell">
+    <div className="admin-login-page">
       <form className="admin-login-card" onSubmit={handleSubmit}>
-        <p className="admin-kicker">BOOP Ops</p>
-        <h1>Business dashboard</h1>
-        <p className="admin-subtitle">Sign in with your username and password.</p>
+        <div className="admin-login-brand">
+          <BoopLogo size={48} color="var(--forest)" />
+          <h1>BOOP Admin</h1>
+          <p>Sign in to manage users and reports</p>
+        </div>
 
-        <div className={`admin-setup-banner ${ready ? 'ready' : 'waiting'}`}>
-          {setupMessage}
+        {error && <div className="error-banner">{error}</div>}
+
+        <div className="form-group">
+          <label className="form-label">Mobile number</label>
+          <div className="phone-row">
+            <span className="phone-prefix">+91</span>
+            <input
+              className="form-input"
+              type="tel"
+              inputMode="numeric"
+              placeholder="9999999999"
+              value={phone}
+              maxLength={10}
+              onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+              required
+              autoComplete="username"
+            />
+          </div>
         </div>
 
         <div className="form-group">
-          <label className="form-label" htmlFor="admin-username">
-            Username
-          </label>
+          <label className="form-label">Password</label>
           <input
-            id="admin-username"
-            className="form-input"
-            type="text"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="admin"
-            autoComplete="username"
-            autoFocus
-            required
-            disabled={!ready}
-          />
-        </div>
-
-        <div className="form-group">
-          <label className="form-label" htmlFor="admin-password">
-            Password
-          </label>
-          <input
-            id="admin-password"
             className="form-input"
             type="password"
+            placeholder="••••••••"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••"
-            autoComplete="current-password"
             required
-            disabled={!ready}
+            autoComplete="current-password"
           />
         </div>
 
-        {error && <p className="admin-error">{error}</p>}
-        <button
-          className="btn btn-primary"
-          type="submit"
-          disabled={loading || !ready}
-          style={{ width: '100%', marginTop: 12 }}
-        >
-          {loading ? 'Signing in…' : ready ? 'Enter dashboard' : 'Waiting for setup…'}
+        <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={loading}>
+          {loading ? 'Signing in…' : 'Open dashboard'}
         </button>
       </form>
     </div>

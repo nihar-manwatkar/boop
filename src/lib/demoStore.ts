@@ -1,0 +1,786 @@
+import { DOG_PROFILES } from '../data/dogs';
+import type {
+  AdminStats,
+  AdminUserRow,
+  AppNotification,
+  ChatMessage,
+  DogProfile,
+  Filters,
+  Match,
+  MeetPurpose,
+  OnboardingStep,
+  ReportRow,
+  SwipeAction,
+  TrainingLevel,
+  UserProfile,
+  UserRole,
+  UserStatus,
+} from '../types';
+
+const STORAGE_KEY = 'boop-demo-v1';
+
+interface DemoUser {
+  id: string;
+  phone: string;
+  email?: string;
+  role: UserRole;
+  status: UserStatus;
+  city: string;
+  neighborhood?: string;
+  onboardingStep: OnboardingStep;
+  notificationsEnabled: boolean;
+  isVerified: boolean;
+  createdAt: string;
+  pet?: {
+    id: string;
+    name: string;
+    breed: string;
+    age: number;
+    size: 'small' | 'medium' | 'large';
+    energy: 'chill' | 'moderate' | 'high';
+    trainingLevel?: TrainingLevel;
+    bio: string;
+    traits: string[];
+    purposes: MeetPurpose[];
+    photos: string[];
+  };
+  parent?: {
+    name: string;
+    age: number;
+    gender?: string;
+    interests: string[];
+    bio: string;
+    photo?: string;
+  };
+  prefs?: Filters;
+}
+
+interface DemoState {
+  sessionUserId: string | null;
+  pendingOtp: { email: string; code: string } | null;
+  users: Record<string, DemoUser>;
+  swipes: { swiperId: string; targetPetId: string; action: SwipeAction }[];
+  matches: {
+    id: string;
+    userId: string;
+    dog: DogProfile;
+    matchedAt: string;
+    isSeed: boolean;
+    unmatched?: boolean;
+    otherUserId?: string;
+  }[];
+  messages: Record<string, ChatMessage[]>;
+  notifications: AppNotification[];
+  reports: ReportRow[];
+  blocks: { blockerId: string; blockedId: string }[];
+  events: { eventName: string; userId?: string; properties: Record<string, unknown>; createdAt: string }[];
+}
+
+function uid(prefix = 'id') {
+  return `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+}
+
+function load(): DemoState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw) as DemoState;
+  } catch {
+    /* ignore */
+  }
+  return {
+    sessionUserId: null,
+    pendingOtp: null,
+    users: {},
+    swipes: [],
+    matches: [],
+    messages: {},
+    notifications: [],
+    reports: [],
+    blocks: [],
+    events: [],
+  };
+}
+
+function save(state: DemoState) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function ensureAdmin(state: DemoState) {
+  const adminEmail = 'admin@boop.app';
+  const existing = Object.values(state.users).find((u) => u.email === adminEmail || u.phone === '+919999999999');
+  if (existing) {
+    if (!existing.email) existing.email = adminEmail;
+    return;
+  }
+  const id = 'user_admin_boop';
+  state.users[id] = {
+    id,
+    phone: '+919999999999',
+    email: 'admin@boop.app',
+    role: 'admin',
+    status: 'active',
+    city: 'Mumbai',
+    neighborhood: 'Bandra',
+    onboardingStep: 'done',
+    notificationsEnabled: true,
+    isVerified: true,
+    createdAt: new Date().toISOString(),
+    pet: {
+      id: 'pet_admin',
+      name: 'Admin Pup',
+      breed: 'Boop Collie',
+      age: 3,
+      size: 'medium',
+      energy: 'moderate',
+      bio: 'Keeping the park safe.',
+      traits: ['Moderator'],
+      purposes: ['park-buddy'],
+      photos: ['https://images.unsplash.com/photo-1587300003388-59208cc962cb?w=600&q=80'],
+    },
+    parent: {
+      name: 'Boop Admin',
+      age: 30,
+      bio: 'Ops',
+      interests: [],
+      photo: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=200&q=80',
+    },
+    prefs: { maxDistanceKm: 25, purposes: [] },
+  };
+}
+
+function toUserProfile(u: DemoUser): UserProfile {
+  return {
+    id: u.id,
+    phone: u.phone,
+    email: u.email,
+    role: u.role,
+    status: u.status,
+    setupComplete: u.onboardingStep === 'done',
+    onboardingStep: u.onboardingStep,
+    notificationsEnabled: u.notificationsEnabled,
+    isVerified: u.isVerified,
+    dog: u.pet
+      ? {
+          id: u.pet.id,
+          name: u.pet.name,
+          breed: u.pet.breed,
+          age: u.pet.age,
+          size: u.pet.size,
+          energy: u.pet.energy,
+          trainingLevel: u.pet.trainingLevel,
+          bio: u.pet.bio,
+          traits: u.pet.traits,
+          purposes: u.pet.purposes,
+          photos: u.pet.photos,
+          distanceKm: 0,
+          owner: {
+            name: u.parent?.name ?? '',
+            age: u.parent?.age ?? 0,
+            bio: u.parent?.bio ?? '',
+            photos: u.parent?.photo ? [u.parent.photo] : [],
+            neighborhood: u.neighborhood ?? 'Mumbai',
+          },
+        }
+      : {},
+    owner: {
+      name: u.parent?.name,
+      age: u.parent?.age,
+      bio: u.parent?.bio,
+      photos: u.parent?.photo ? [u.parent.photo] : [],
+      neighborhood: u.neighborhood,
+      gender: u.parent?.gender,
+      interests: u.parent?.interests,
+    },
+  };
+}
+
+const SEED_REPLIES = [
+  'Saturday morning at the park sounds perfect!',
+  'How about 10am at Juhu Beach? Our pup loves it there.',
+  'I can bring treats — what does your pup like?',
+  'Let me check my calendar and get back to you!',
+  'Sounds great! Should we exchange numbers?',
+];
+
+export const demoApi = {
+  getSessionUserId(): string | null {
+    return load().sessionUserId;
+  },
+
+  async loginAdmin(phone: string, password: string): Promise<UserProfile> {
+    const state = load();
+    ensureAdmin(state);
+    const digits = phone.replace(/\D/g, '').slice(-10);
+    const normalized = `+91${digits}`;
+
+    if (normalized !== '+919999999999' || password !== 'boopadmin') {
+      state.events.push({
+        eventName: 'admin_login_failed',
+        properties: { phone: normalized },
+        createdAt: new Date().toISOString(),
+      });
+      save(state);
+      throw new Error('Invalid admin phone or password');
+    }
+
+    let user = Object.values(state.users).find((u) => u.phone === normalized && u.role === 'admin');
+    if (!user) {
+      user = state.users['user_admin_boop'];
+    }
+    if (!user || user.role !== 'admin') {
+      throw new Error('Admin account not found');
+    }
+    if (user.status === 'banned' || user.status === 'suspended') {
+      throw new Error(`Account is ${user.status}`);
+    }
+
+    state.sessionUserId = user.id;
+    state.events.push({
+      eventName: 'admin_login',
+      userId: user.id,
+      properties: {},
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+    return toUserProfile(user);
+  },
+
+  async requestOtp(phone: string): Promise<{ ok: true; demoCode: string }> {
+    const state = load();
+    ensureAdmin(state);
+    const digits = phone.replace(/\D/g, '').slice(-10);
+    const normalized = `+91${digits || '0000000000'}`;
+    const code = '123456';
+    state.pendingOtp = { email: normalized, code };
+    save(state);
+    return { ok: true, demoCode: code };
+  },
+
+  async verifyOtp(phone: string, code: string): Promise<UserProfile> {
+    const state = load();
+    ensureAdmin(state);
+    const digits = phone.replace(/\D/g, '').slice(-10);
+    const normalized = `+91${digits || '0000000000'}`;
+    if (code.trim() !== '123456') {
+      throw new Error('Invalid OTP. Use 123456 for now.');
+    }
+
+    let user = Object.values(state.users).find((u) => u.phone === normalized);
+    if (!user) {
+      const id = uid('user');
+      const isAdmin = normalized === '+919999999999';
+      user = {
+        id,
+        phone: normalized,
+        email: isAdmin ? 'admin@boop.app' : undefined,
+        role: isAdmin ? 'admin' : 'user',
+        status: 'active',
+        city: 'Mumbai',
+        onboardingStep: isAdmin ? 'done' : 'pet',
+        notificationsEnabled: true,
+        isVerified: isAdmin,
+        createdAt: new Date().toISOString(),
+      };
+      if (isAdmin && state.users['user_admin_boop']) {
+        const admin = state.users['user_admin_boop'];
+        user.pet = admin.pet;
+        user.parent = admin.parent;
+        user.prefs = admin.prefs;
+        user.neighborhood = admin.neighborhood;
+        user.onboardingStep = 'done';
+      }
+      state.users[id] = user;
+    }
+    if (user.status === 'banned' || user.status === 'suspended') {
+      throw new Error(`Account is ${user.status}. Contact support.`);
+    }
+    state.sessionUserId = user.id;
+    state.pendingOtp = null;
+    state.events.push({
+      eventName: 'otp_verified',
+      userId: user.id,
+      properties: { phone: normalized },
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+    return toUserProfile(user);
+  },
+
+  async getCurrentUser(): Promise<UserProfile | null> {
+    const state = load();
+    if (!state.sessionUserId) return null;
+    const user = state.users[state.sessionUserId];
+    return user ? toUserProfile(user) : null;
+  },
+
+  async logout() {
+    const state = load();
+    state.sessionUserId = null;
+    save(state);
+  },
+
+  async savePet(
+    data: {
+      name: string;
+      breed: string;
+      age: number;
+      size: DogProfile['size'];
+      energy: DogProfile['energy'];
+      trainingLevel: TrainingLevel;
+      bio: string;
+      traits: string[];
+      purposes: MeetPurpose[];
+      photos: string[];
+    }
+  ): Promise<UserProfile> {
+    const state = load();
+    const user = state.users[state.sessionUserId!];
+    if (!user) throw new Error('Not signed in');
+    user.pet = { id: user.pet?.id ?? uid('pet'), ...data };
+    user.onboardingStep = 'parent';
+    state.events.push({
+      eventName: 'onboarding_pet_complete',
+      userId: user.id,
+      properties: { trainingLevel: data.trainingLevel },
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+    return toUserProfile(user);
+  },
+
+  async saveParent(data: {
+    name: string;
+    age: number;
+    gender?: string;
+    interests: string[];
+    bio: string;
+    photo?: string;
+    neighborhood: string;
+    latitude?: number;
+    longitude?: number;
+  }): Promise<UserProfile> {
+    const state = load();
+    const user = state.users[state.sessionUserId!];
+    if (!user) throw new Error('Not signed in');
+    user.parent = {
+      name: data.name,
+      age: data.age,
+      gender: data.gender,
+      interests: data.interests,
+      bio: data.bio,
+      photo: data.photo,
+    };
+    user.neighborhood = data.neighborhood;
+    // Store coords on user object for demo discover later
+    (user as DemoUser & { latitude?: number; longitude?: number }).latitude = data.latitude;
+    (user as DemoUser & { latitude?: number; longitude?: number }).longitude = data.longitude;
+    user.onboardingStep = 'prefs';
+    state.events.push({
+      eventName: 'onboarding_parent_complete',
+      userId: user.id,
+      properties: { neighborhood: data.neighborhood },
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+    return toUserProfile(user);
+  },
+
+  async savePrefs(prefs: Filters & { notificationsEnabled?: boolean }): Promise<UserProfile> {
+    const state = load();
+    const user = state.users[state.sessionUserId!];
+    if (!user) throw new Error('Not signed in');
+    user.prefs = {
+      maxDistanceKm: prefs.maxDistanceKm,
+      purposes: prefs.purposes,
+      minPetAge: prefs.minPetAge,
+      maxPetAge: prefs.maxPetAge,
+    };
+    if (prefs.notificationsEnabled !== undefined) {
+      user.notificationsEnabled = prefs.notificationsEnabled;
+    }
+    user.onboardingStep = 'done';
+    state.events.push({
+      eventName: 'onboarding_prefs_complete',
+      userId: user.id,
+      properties: {},
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+    return toUserProfile(user);
+  },
+
+  async getFilters(): Promise<Filters> {
+    const state = load();
+    const user = state.users[state.sessionUserId!];
+    return user?.prefs ?? { maxDistanceKm: 10, purposes: [] };
+  },
+
+  async setFilters(filters: Filters): Promise<void> {
+    const state = load();
+    const user = state.users[state.sessionUserId!];
+    if (!user) return;
+    user.prefs = filters;
+    save(state);
+  },
+
+  async getFeed(): Promise<DogProfile[]> {
+    const state = load();
+    const uid_ = state.sessionUserId!;
+    const user = state.users[uid_];
+    const prefs = user?.prefs ?? { maxDistanceKm: 10, purposes: [] as MeetPurpose[] };
+    const swiped = new Set(state.swipes.filter((s) => s.swiperId === uid_).map((s) => s.targetPetId));
+    const blocked = new Set(
+      state.blocks.flatMap((b) => {
+        if (b.blockerId === uid_) return [b.blockedId];
+        if (b.blockedId === uid_) return [b.blockerId];
+        return [];
+      })
+    );
+
+    const realDogs: DogProfile[] = Object.values(state.users)
+      .filter((u) => u.id !== uid_ && u.onboardingStep === 'done' && u.status === 'active' && u.pet)
+      .filter((u) => !blocked.has(u.id))
+      .map((u) => ({
+        id: u.pet!.id,
+        name: u.pet!.name,
+        breed: u.pet!.breed,
+        age: u.pet!.age,
+        size: u.pet!.size,
+        energy: u.pet!.energy,
+        trainingLevel: u.pet!.trainingLevel,
+        bio: u.pet!.bio,
+        photos: u.pet!.photos,
+        traits: u.pet!.traits,
+        purposes: u.pet!.purposes,
+        distanceKm: 1 + Math.random() * 8,
+        ownerId: u.id,
+        isSeed: false,
+        owner: {
+          name: u.parent?.name ?? 'Pet Parent',
+          age: u.parent?.age ?? 28,
+          bio: u.parent?.bio ?? '',
+          photos: u.parent?.photo ? [u.parent.photo] : [],
+          neighborhood: u.neighborhood ?? 'Mumbai',
+        },
+      }));
+
+    const seedTraining: TrainingLevel[] = ['good-recall', 'leash-manners', 'puppy-basics', 'advanced', 'not-started'];
+    const seeds: DogProfile[] = DOG_PROFILES.map((d, index) => ({
+      ...d,
+      trainingLevel: seedTraining[index % seedTraining.length],
+      isSeed: true,
+      ownerId: `seed_${d.id}`,
+    }));
+
+    return [...realDogs, ...seeds]
+      .filter((d) => !swiped.has(d.id))
+      .filter((d) => {
+        const keys = [d.ownerId, d.id].filter((key): key is string => Boolean(key));
+        return !keys.some((key) => blocked.has(key));
+      })
+      .filter((d) => d.distanceKm <= prefs.maxDistanceKm)
+      .filter(
+        (d) =>
+          prefs.purposes.length === 0 || prefs.purposes.some((p) => d.purposes.includes(p))
+      )
+      .sort((a, b) => a.distanceKm - b.distanceKm);
+  },
+
+  async swipe(
+    dog: DogProfile,
+    action: SwipeAction
+  ): Promise<{ isMatch: boolean; match?: Match }> {
+    const state = load();
+    const swiperId = state.sessionUserId!;
+    state.swipes.push({ swiperId, targetPetId: dog.id, action });
+    state.events.push({
+      eventName:
+        action === 'like'
+          ? 'swipe_like'
+          : action === 'pass'
+            ? 'swipe_pass'
+            : action === 'superlike'
+              ? 'super_like'
+              : 'save',
+      userId: swiperId,
+      properties: { petId: dog.id },
+      createdAt: new Date().toISOString(),
+    });
+
+    let isMatch = false;
+    let match: Match | undefined;
+
+    if (action === 'like' || action === 'superlike') {
+      if (dog.isSeed) {
+        isMatch = Math.random() < 0.4;
+      } else if (dog.ownerId) {
+        const myPetId = state.users[swiperId]?.pet?.id;
+        if (myPetId) {
+          isMatch = state.swipes.some(
+            (s) =>
+              s.swiperId === dog.ownerId &&
+              s.targetPetId === myPetId &&
+              (s.action === 'like' || s.action === 'superlike')
+          );
+        }
+      }
+
+      if (isMatch) {
+        const matchId = uid('match');
+        match = {
+          id: matchId,
+          dog,
+          matchedAt: new Date().toISOString(),
+          isSeed: !!dog.isSeed,
+          otherUserId: dog.ownerId,
+        };
+        state.matches.unshift({
+          id: matchId,
+          userId: swiperId,
+          dog,
+          matchedAt: match.matchedAt,
+          isSeed: !!dog.isSeed,
+          otherUserId: dog.ownerId,
+        });
+        state.messages[matchId] = [
+          {
+            id: uid('msg'),
+            matchId,
+            sender: 'them',
+            text: `Hey! ${dog.owner.name} here — ${dog.name} would love to meet up! When works for you? 🐾`,
+            timestamp: new Date().toISOString(),
+          },
+        ];
+        state.notifications.unshift({
+          id: uid('notif'),
+          type: 'match',
+          title: "It's a Boop!",
+          body: `You matched with ${dog.name}`,
+          data: { matchId },
+          createdAt: new Date().toISOString(),
+          readAt: null,
+        });
+        state.events.push({
+          eventName: 'match_created',
+          userId: swiperId,
+          properties: { matchId },
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    save(state);
+    return { isMatch, match };
+  },
+
+  async getMatches(): Promise<Match[]> {
+    const state = load();
+    const uid_ = state.sessionUserId!;
+    return state.matches
+      .filter((m) => m.userId === uid_ && !m.unmatched)
+      .map((m) => ({
+        id: m.id,
+        dog: m.dog,
+        matchedAt: m.matchedAt,
+        isSeed: m.isSeed,
+      }));
+  },
+
+  async getMessages(matchId: string): Promise<ChatMessage[]> {
+    return load().messages[matchId] ?? [];
+  },
+
+  async sendMessage(matchId: string, text: string): Promise<ChatMessage> {
+    const state = load();
+    const msg: ChatMessage = {
+      id: uid('msg'),
+      matchId,
+      sender: 'me',
+      text,
+      timestamp: new Date().toISOString(),
+    };
+    state.messages[matchId] = [...(state.messages[matchId] ?? []), msg];
+    state.events.push({
+      eventName: 'chat_message_sent',
+      userId: state.sessionUserId ?? undefined,
+      properties: { matchId },
+      createdAt: new Date().toISOString(),
+    });
+
+    const match = state.matches.find((m) => m.id === matchId);
+    if (match?.isSeed) {
+      const reply: ChatMessage = {
+        id: uid('msg'),
+        matchId,
+        sender: 'them',
+        text: SEED_REPLIES[Math.floor(Math.random() * SEED_REPLIES.length)],
+        timestamp: new Date().toISOString(),
+      };
+      // Delay reply via storing scheduled - caller can wait; we add immediately after short timeout in UI
+      setTimeout(() => {
+        const s = load();
+        s.messages[matchId] = [...(s.messages[matchId] ?? []), reply];
+        s.notifications.unshift({
+          id: uid('notif'),
+          type: 'message',
+          title: match.dog.name,
+          body: reply.text,
+          data: { matchId },
+          createdAt: new Date().toISOString(),
+          readAt: null,
+        });
+        save(s);
+        window.dispatchEvent(new CustomEvent('boop-demo-message', { detail: { matchId } }));
+      }, 1400);
+    }
+
+    save(state);
+    return msg;
+  },
+
+  async getNotifications(): Promise<AppNotification[]> {
+    const state = load();
+    return state.notifications;
+  },
+
+  async markNotificationsRead(): Promise<void> {
+    const state = load();
+    state.notifications = state.notifications.map((n) => ({
+      ...n,
+      readAt: n.readAt ?? new Date().toISOString(),
+    }));
+    save(state);
+  },
+
+  async report(reportedId: string, reason: string, details?: string, matchId?: string) {
+    const state = load();
+    state.reports.unshift({
+      id: uid('report'),
+      reporterId: state.sessionUserId!,
+      reportedId,
+      reason,
+      details,
+      status: 'open',
+      createdAt: new Date().toISOString(),
+    });
+    state.events.push({
+      eventName: 'report_submitted',
+      userId: state.sessionUserId ?? undefined,
+      properties: { reportedId, reason, matchId },
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+  },
+
+  async block(blockedId: string) {
+    const state = load();
+    state.blocks.push({ blockerId: state.sessionUserId!, blockedId });
+    state.matches = state.matches.map((m) => {
+      const related =
+        m.otherUserId === blockedId ||
+        m.dog.ownerId === blockedId ||
+        (m.isSeed && (blockedId === `seed_${m.dog.id}` || blockedId === m.dog.id));
+      return related ? { ...m, unmatched: true } : m;
+    });
+    state.events.push({
+      eventName: 'user_blocked',
+      userId: state.sessionUserId ?? undefined,
+      properties: { blockedId },
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+  },
+
+  async unmatch(matchId: string) {
+    const state = load();
+    state.matches = state.matches.map((m) => (m.id === matchId ? { ...m, unmatched: true } : m));
+    save(state);
+  },
+
+  async track(eventName: string, properties: Record<string, unknown> = {}) {
+    const state = load();
+    state.events.push({
+      eventName,
+      userId: state.sessionUserId ?? undefined,
+      properties,
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+  },
+
+  // ─── Admin ─────────────────────────────────────────────
+  async adminStats(): Promise<AdminStats> {
+    const state = load();
+    return {
+      users: Object.keys(state.users).length,
+      activeUsers: Object.values(state.users).filter((u) => u.status === 'active').length,
+      matches: state.matches.filter((m) => !m.unmatched).length,
+      messages: Object.values(state.messages).reduce((n, arr) => n + arr.length, 0),
+      openReports: state.reports.filter((r) => r.status === 'open').length,
+    };
+  },
+
+  async adminUsers(query = ''): Promise<AdminUserRow[]> {
+    const state = load();
+    const q = query.toLowerCase();
+    return Object.values(state.users)
+      .filter(
+        (u) =>
+          !q ||
+          u.phone.includes(q) ||
+          u.parent?.name?.toLowerCase().includes(q) ||
+          u.pet?.name?.toLowerCase().includes(q)
+      )
+      .map((u) => ({
+        id: u.id,
+        phone: u.phone,
+        email: u.email ?? null,
+        role: u.role,
+        status: u.status,
+        neighborhood: u.neighborhood ?? null,
+        city: u.city,
+        onboardingStep: u.onboardingStep,
+        isVerified: u.isVerified,
+        createdAt: u.createdAt,
+        petName: u.pet?.name,
+        parentName: u.parent?.name,
+      }))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+
+  async adminUpdateUser(
+    userId: string,
+    patch: Partial<{ status: UserStatus; role: UserRole; isVerified: boolean }>
+  ) {
+    const state = load();
+    const user = state.users[userId];
+    if (!user) throw new Error('User not found');
+    Object.assign(user, patch);
+    state.events.push({
+      eventName: 'admin_user_action',
+      userId: state.sessionUserId ?? undefined,
+      properties: { target: userId, ...patch },
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+  },
+
+  async adminReports(): Promise<ReportRow[]> {
+    return load().reports;
+  },
+
+  async adminResolveReport(reportId: string, status: 'resolved' | 'dismissed') {
+    const state = load();
+    state.reports = state.reports.map((r) => (r.id === reportId ? { ...r, status } : r));
+    save(state);
+  },
+
+  async uploadPhoto(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Failed to read photo'));
+      reader.readAsDataURL(file);
+    });
+  },
+};

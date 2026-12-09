@@ -1,32 +1,64 @@
-# React + TypeScript + Vite
+# BOOP
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Pet social app for playdates in Mumbai — swipe, match (“It’s a Boop!”), and chat.
 
-Currently, two official plugins are available:
+## Quick start (demo mode)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+No backend required. Data lives in your browser.
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+1. Open the app → sign in with any Indian mobile number  
+2. OTP is always **`123456`**  
+3. Complete pet → parent → prefs onboarding  
+4. Swipe the Mumbai seed feed, match, and chat  
+
+**Admin panel (demo):** open `/admin` → phone **`9999999999`**, password **`boopadmin`**. Lands on the dashboard (separate from consumer OTP login).
+
+## Production (Supabase)
+
+1. Create a project at [supabase.com](https://supabase.com)  
+2. Run SQL in order:
+   - [`supabase/migrations/001_initial.sql`](supabase/migrations/001_initial.sql)
+   - [`supabase/migrations/002_seed_catalog.sql`](supabase/migrations/002_seed_catalog.sql)
+3. Enable **Phone** auth and connect Twilio / MSG91 (or another SMS provider)  
+4. Copy `.env.example` → `.env.local` and set:
+
+```env
+VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+VITE_SUPABASE_ANON_KEY=your_anon_key
+```
+
+5. Promote an admin (SQL editor):
+
+```sql
+update public.profiles set role = 'admin' where phone = '+91XXXXXXXXXX';
+```
+
+6. `npm run build` → deploy to Vercel (SPA rewrites already in `vercel.json`)
+
+## What’s included
+
+| Area | Features |
+|------|----------|
+| Auth | Phone OTP (Supabase) or demo OTP |
+| Onboarding | Pet (4 photos) → Parent (1 photo) → Discover prefs |
+| Discover | Like / pass / super like / save · filters · mutual match |
+| Chat | Realtime (Supabase) or seeded auto-replies · icebreakers |
+| Safety | Report · block · unmatch |
+| Admin | Users, verify/suspend/ban, report queue, metrics |
+| Analytics | Funnel events (`otp_*`, `onboarding_*`, `swipe_*`, `match_created`, …) |
+
+## Scripts
+
+- `npm run dev` — local Vite server  
+- `npm run build` — production build  
+- `npm run preview` — preview build  
+- `npm run lint` — Oxlint  
+
+## Positioning
+
+BOOP is a **pet social** app (playdates, park buddies, breed hangs) — not a breeding marketplace. Launch density first in Mumbai.
