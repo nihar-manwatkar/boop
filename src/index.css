@@ -943,3 +943,97 @@ textarea.form-input {
 .back-btn:hover {
   background: var(--border);
 }
+
+/* Add to Home Screen prompt */
+.a2hs-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  background: rgba(26, 26, 26, 0.35);
+  backdrop-filter: blur(6px);
+}
+
+.a2hs-sheet {
+  width: 100%;
+  max-width: 400px;
+  background: var(--bg-white);
+  border-radius: var(--radius-lg);
+  padding: 28px 24px 20px;
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+}
+
+.a2hs-icon-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.a2hs-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}
+
+.a2hs-sheet h2 {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  color: var(--text);
+  margin-bottom: 8px;
+  line-height: 1.25;
+}
+
+.a2hs-copy {
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1.55;
+  margin-bottom: 22px;
+}
+
+.a2hs-steps {
+  text-align: left;
+  margin: 0 auto 22px;
+  padding-left: 22px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.7;
+  max-width: 280px;
+}
+
+.a2hs-steps li {
+  margin-bottom: 4px;
+}
+
+.a2hs-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.a2hs-btn {
+  width: 100%;
+}
+
+.a2hs-dismiss {
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 10px;
+}
+
+.a2hs-dismiss:hover {
+  color: var(--text-secondary);
+}
+
+@media (min-width: 640px) {
+  .a2hs-overlay {
+    align-items: center;
+  }
+}

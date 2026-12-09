@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { AppProvider, useApp } from './context/AppContext';
+import AddToHomeScreenPrompt from './components/AddToHomeScreenPrompt';
 import Splash from './pages/Splash';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
@@ -76,6 +77,7 @@ export default function App() {
     <AppProvider>
       <BrowserRouter>
         <AppRoutes />
+        <AddToHomeScreenPrompt />
       </BrowserRouter>
     </AppProvider>
   );
