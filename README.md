@@ -12,11 +12,11 @@ npm run dev
 ```
 
 1. Open the app → sign in with any Indian mobile number  
-2. OTP is always **`123456`**  
+2. Use the one-time code shown on screen after you request OTP  
 3. Complete pet → parent → prefs onboarding  
 4. Swipe the Mumbai seed feed, match, and chat  
 
-**Admin panel (demo):** open `/admin` → phone **`9999999999`**, password **`boopadmin`**. Lands on the dashboard (separate from consumer OTP login).
+**Admin panel (demo):** open `/admin` → use the admin mobile number (`9999999999`). The first login sets your password; later logins reuse that password.
 
 ## Production (Supabase)
 

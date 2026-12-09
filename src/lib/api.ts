@@ -417,7 +417,7 @@ const supabaseApi = {
         .eq('user_id', match.otherUserId)
         .maybeSingle();
       const { data: profile } = await supabase
-        .from('profiles')
+        .from('profile_public')
         .select('neighborhood, city')
         .eq('id', match.otherUserId)
         .maybeSingle();

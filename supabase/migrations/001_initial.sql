@@ -449,18 +449,60 @@ alter table public.reports enable row level security;
 alter table public.notifications enable row level security;
 alter table public.analytics_events enable row level security;
 
--- Profiles
-create policy "Profiles are viewable by authenticated users"
+-- Profiles: full rows only for self/admin (public cards come from profile_public view).
+create policy "profiles_select_own_or_admin"
   on public.profiles for select to authenticated
-  using (status = 'active' or id = auth.uid() or public.is_admin());
-
-create policy "Users update own profile"
-  on public.profiles for update to authenticated
   using (id = auth.uid() or public.is_admin());
 
-create policy "Users insert own profile"
+create or replace function public.profiles_lock_privileged_fields()
+returns trigger
+language plpgsql
+as $$
+begin
+  if not public.is_admin() then
+    if new.role is distinct from old.role
+       or new.status is distinct from old.status
+       or new.is_verified is distinct from old.is_verified
+       or new.is_seed is distinct from old.is_seed then
+      raise exception 'Privileged profile fields cannot be changed';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger profiles_lock_privileged_fields
+  before update on public.profiles
+  for each row execute function public.profiles_lock_privileged_fields();
+
+create policy "users_update_own_profile"
+  on public.profiles for update to authenticated
+  using (id = auth.uid() and role = 'user')
+  with check (id = auth.uid() and role = 'user' and status = 'active');
+
+create policy "admins_update_profiles"
+  on public.profiles for update to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+create policy "users_insert_own_profile"
   on public.profiles for insert to authenticated
-  with check (id = auth.uid());
+  with check (id = auth.uid() and role = 'user' and status = 'active');
+
+create or replace view public.profile_public
+with (security_invoker = true)
+as
+select
+  id,
+  city,
+  neighborhood,
+  is_verified,
+  status,
+  onboarding_step
+from public.profiles
+where status = 'active';
+
+grant select on public.profile_public to authenticated;
 
 -- Pets: visible to authenticated; owners manage own
 create policy "Pets readable"
@@ -502,9 +544,31 @@ create policy "Match participants"
   on public.matches for select to authenticated
   using (user_a_id = auth.uid() or user_b_id = auth.uid() or public.is_admin());
 
-create policy "Match update participants"
+create or replace function public.matches_prevent_identity_rewrite()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.id is distinct from old.id
+     or new.user_a_id is distinct from old.user_a_id
+     or new.user_b_id is distinct from old.user_b_id
+     or new.pet_a_id is distinct from old.pet_a_id
+     or new.pet_b_id is distinct from old.pet_b_id
+     or new.created_at is distinct from old.created_at then
+    raise exception 'Match identity fields are immutable';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger matches_prevent_identity_rewrite
+  before update on public.matches
+  for each row execute function public.matches_prevent_identity_rewrite();
+
+create policy "match_update_participants"
   on public.matches for update to authenticated
-  using (user_a_id = auth.uid() or user_b_id = auth.uid() or public.is_admin());
+  using (user_a_id = auth.uid() or user_b_id = auth.uid() or public.is_admin())
+  with check (user_a_id = auth.uid() or user_b_id = auth.uid() or public.is_admin());
 
 -- Messages
 create policy "Match messages readable"
@@ -565,11 +629,11 @@ create policy "Admin read analytics"
 
 -- ─── Storage bucket for photos ────────────────────────────
 insert into storage.buckets (id, name, public)
-values ('pet-photos', 'pet-photos', true)
-on conflict (id) do nothing;
+values ('pet-photos', 'pet-photos', false)
+on conflict (id) do update set public = excluded.public;
 
-create policy "Anyone can view pet photos"
-  on storage.objects for select
+create policy "Authenticated view pet photos"
+  on storage.objects for select to authenticated
   using (bucket_id = 'pet-photos');
 
 create policy "Authenticated upload pet photos"

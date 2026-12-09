@@ -36,6 +36,10 @@ export default function AdminLogin() {
 
         {error && <div className="error-banner">{error}</div>}
 
+        <p className="admin-login-hint">
+          Use the admin mobile number. The first login sets your password (min 8 characters). Later logins must use that same password.
+        </p>
+
         <div className="form-group">
           <label className="form-label">Mobile number</label>
           <div className="phone-row">
@@ -44,7 +48,7 @@ export default function AdminLogin() {
               className="form-input"
               type="tel"
               inputMode="numeric"
-              placeholder="9999999999"
+              placeholder="10-digit number"
               value={phone}
               maxLength={10}
               onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
@@ -59,10 +63,11 @@ export default function AdminLogin() {
           <input
             className="form-input"
             type="password"
-            placeholder="••••••••"
+            placeholder="At least 8 characters"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
+            minLength={8}
             autoComplete="current-password"
           />
         </div>
