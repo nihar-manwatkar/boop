@@ -2,13 +2,20 @@ import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hasDatabaseUrl, sql } from './db.js';
+import { getDatabaseMode, hasDatabaseUrl, sql } from './db.js';
 import { newId } from './ids.js';
 import { ensureSeedData } from './seed.js';
 import { ensureAdminBootstrap, loginAdmin, logoutAdmin, requireAdmin } from './adminAuth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const onVercel = process.env.VERCEL === '1';
+
+type SetupStatus = {
+  ready: boolean;
+  database: 'postgres' | 'pglite' | 'missing';
+  adminReady: boolean;
+  message: string;
+};
 
 type UserRow = {
   id: string;
@@ -99,24 +106,73 @@ async function touchUser(userId: string) {
   await sql(`update users set last_active_at = now() where id = $1`, [userId]);
 }
 
+async function getSetupStatus(): Promise<SetupStatus> {
+  const database = getDatabaseMode();
+  if (database === 'missing') {
+    return {
+      ready: false,
+      database,
+      adminReady: false,
+      message:
+        'Boop is live, but the shared database is not connected yet. Confirm Publish in Cursor, then add your ops email and password in the secure form.',
+    };
+  }
+
+  try {
+    const admins = await sql<{ count: string }>('select count(*)::text as count from admin_users');
+    const adminReady = Number(admins[0]?.count ?? 0) > 0;
+    return {
+      ready: adminReady,
+      database,
+      adminReady,
+      message: adminReady
+        ? 'Ops dashboard is ready.'
+        : 'Database is connected. Add ADMIN_EMAIL and ADMIN_PASSWORD in the secure form, then refresh.',
+    };
+  } catch (error) {
+    console.error('setup status failed', error);
+    return {
+      ready: false,
+      database,
+      adminReady: false,
+      message: 'Could not reach the database yet. Confirm Publish, then refresh this page.',
+    };
+  }
+}
+
 export async function createApp(options: { serveStatic?: boolean } = {}) {
   const serveStatic = options.serveStatic ?? !onVercel;
 
-  // Demo seed is local-only. Production / Vercel should start empty and grow from real users.
-  if (!hasDatabaseUrl() && process.env.VERCEL !== '1' && process.env.NODE_ENV !== 'production') {
-    await ensureSeedData();
+  // Demo seed is local-only. Production should start empty and grow from real users.
+  if (getDatabaseMode() === 'pglite') {
+    try {
+      await ensureSeedData();
+      await ensureAdminBootstrap();
+    } catch (error) {
+      console.error('local bootstrap failed', error);
+    }
+  } else if (hasDatabaseUrl()) {
+    try {
+      await ensureAdminBootstrap();
+    } catch (error) {
+      console.error('admin bootstrap failed', error);
+    }
   }
-  await ensureAdminBootstrap();
 
   const app = express();
   app.use(cors());
   app.use(express.json({ limit: '1mb' }));
 
-  app.get('/api/health', (_req, res) => {
-    res.json({
-      ok: true,
-      database: hasDatabaseUrl() ? 'postgres' : onVercel ? 'missing' : 'pglite',
+  app.get('/api/health', async (_req, res) => {
+    const setup = await getSetupStatus();
+    res.status(setup.database === 'missing' ? 503 : 200).json({
+      ok: setup.database !== 'missing',
+      ...setup,
     });
+  });
+
+  app.get('/api/setup', async (_req, res) => {
+    res.json(await getSetupStatus());
   });
 
   app.post('/api/auth/signup', async (req, res) => {
@@ -466,6 +522,12 @@ export async function createApp(options: { serveStatic?: boolean } = {}) {
 
   app.post('/api/admin/login', async (req, res) => {
     try {
+      const setup = await getSetupStatus();
+      if (!setup.ready) {
+        res.status(503).json({ error: setup.message, setup });
+        return;
+      }
+
       const email = String(req.body?.email || '');
       const password = String(req.body?.password || '');
       const session = await loginAdmin(email, password);

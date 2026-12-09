@@ -1,5 +1,4 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
 
 const databaseUrl = process.env.DATABASE_URL?.trim() ?? '';
@@ -7,11 +6,17 @@ const onVercel = process.env.VERCEL === '1';
 
 const cache = globalThis as unknown as {
   dbPool?: pg.Pool;
-  dbLocal?: Promise<PGlite>;
+  dbLocal?: Promise<import('@electric-sql/pglite').PGlite>;
 };
 
 export function hasDatabaseUrl(): boolean {
   return databaseUrl !== '';
+}
+
+export function getDatabaseMode(): 'postgres' | 'pglite' | 'missing' {
+  if (databaseUrl !== '') return 'postgres';
+  if (onVercel || process.env.NODE_ENV === 'production') return 'missing';
+  return 'pglite';
 }
 
 export async function sql<T = Record<string, unknown>>(
@@ -29,9 +34,9 @@ export async function sql<T = Record<string, unknown>>(
     return (await cache.dbPool.query(text, params)).rows as T[];
   }
 
-  if (onVercel) {
+  if (onVercel || process.env.NODE_ENV === 'production') {
     throw new Error(
-      'DATABASE_URL is required on Vercel. Add a Postgres connection string in project environment variables.',
+      'Database is not connected yet. Finish the one-click publish setup so Boop can store users and matches.',
     );
   }
 
@@ -43,8 +48,10 @@ export async function sql<T = Record<string, unknown>>(
   return (await (await cache.dbLocal).query<T>(text, params)).rows;
 }
 
-async function startLocal(): Promise<PGlite> {
-  const db = new PGlite(process.env.NODE_ENV === 'production' ? undefined : '.pglite');
+async function startLocal() {
+  // Load PGlite only for local/dev so Vercel cold starts do not crash on WASM import.
+  const { PGlite } = await import('@electric-sql/pglite');
+  const db = new PGlite('.pglite');
   try {
     await db.exec('create table if not exists schema_migrations (name text primary key)');
     const done = new Set(
