@@ -1099,6 +1099,26 @@ textarea.form-input {
   font-size: 14px;
 }
 
+.admin-setup-banner {
+  margin: 16px 0 18px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.admin-setup-banner.waiting {
+  background: #fff4e8;
+  border: 1px solid #ffd7a8;
+  color: #7a4a12;
+}
+
+.admin-setup-banner.ready {
+  background: #eafaf4;
+  border: 1px solid #b7ebd8;
+  color: #0f5c45;
+}
+
 .admin-topbar {
   display: flex;
   justify-content: space-between;

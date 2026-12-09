@@ -77,6 +77,15 @@ export function trackEvent(name: string, userId?: string | null, properties: Rec
   }).catch(() => ({ ok: false }));
 }
 
+export function fetchSetupStatus() {
+  return request<{
+    ready: boolean;
+    database: 'postgres' | 'pglite' | 'missing';
+    adminReady: boolean;
+    message: string;
+  }>('/api/setup');
+}
+
 export function adminLogin(email: string, password: string) {
   return request<{ token: string; email: string; name: string }>('/api/admin/login', {
     method: 'POST',

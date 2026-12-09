@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { adminLogin } from '../../lib/api';
+import { adminLogin, fetchSetupStatus } from '../../lib/api';
 import { setAdminToken } from './adminSession';
 
 export default function AdminLogin() {
@@ -9,6 +9,29 @@ export default function AdminLogin() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [setupMessage, setSetupMessage] = useState('Checking if the dashboard is ready…');
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const setup = await fetchSetupStatus();
+        if (cancelled) return;
+        setReady(setup.ready);
+        setSetupMessage(setup.message);
+      } catch {
+        if (cancelled) return;
+        setReady(false);
+        setSetupMessage(
+          'Boop is live, but the backend is still finishing setup. Confirm Publish in Cursor, add your ops email/password in the secure form, then refresh.',
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,7 +53,11 @@ export default function AdminLogin() {
       <form className="admin-login-card" onSubmit={handleSubmit}>
         <p className="admin-kicker">BOOP Ops</p>
         <h1>Business dashboard</h1>
-        <p className="admin-subtitle">Sign in with your ops account to see users, matches, and growth.</p>
+        <p className="admin-subtitle">Sign in to see users, matches, and growth.</p>
+
+        <div className={`admin-setup-banner ${ready ? 'ready' : 'waiting'}`}>
+          {setupMessage}
+        </div>
 
         <div className="form-group">
           <label className="form-label" htmlFor="admin-email">
@@ -46,6 +73,7 @@ export default function AdminLogin() {
             autoComplete="username"
             autoFocus
             required
+            disabled={!ready}
           />
         </div>
 
@@ -62,16 +90,19 @@ export default function AdminLogin() {
             placeholder="••••••••"
             autoComplete="current-password"
             required
+            disabled={!ready}
           />
         </div>
 
         {error && <p className="admin-error">{error}</p>}
-        <button className="btn btn-primary" type="submit" disabled={loading} style={{ width: '100%', marginTop: 12 }}>
-          {loading ? 'Signing in…' : 'Enter dashboard'}
+        <button
+          className="btn btn-primary"
+          type="submit"
+          disabled={loading || !ready}
+          style={{ width: '100%', marginTop: 12 }}
+        >
+          {loading ? 'Signing in…' : ready ? 'Enter dashboard' : 'Waiting for setup…'}
         </button>
-        <p className="admin-hint">
-          Local bootstrap account: admin@boop.app / boop-ops-local. Production uses ADMIN_EMAIL and ADMIN_PASSWORD.
-        </p>
       </form>
     </div>
   );
