@@ -28,38 +28,47 @@ function newSessionToken(): string {
   return createHash('sha256').update(randomBytes(48)).digest('hex');
 }
 
+function normalizeUsername(value: string): string {
+  return value.trim().toLowerCase();
+}
+
 export async function ensureAdminBootstrap(): Promise<void> {
   const existing = await sql<{ count: string }>('select count(*)::text as count from admin_users');
   if (Number(existing[0]?.count ?? 0) > 0) return;
 
-  const email = (process.env.ADMIN_EMAIL?.trim() || (!isHosted ? 'admin@boop.app' : '')).toLowerCase();
+  const username = normalizeUsername(
+    process.env.ADMIN_USERNAME?.trim() ||
+      process.env.ADMIN_EMAIL?.trim().split('@')[0] ||
+      (!isHosted ? 'admin' : ''),
+  );
   const password = process.env.ADMIN_PASSWORD?.trim() || (!isHosted ? 'boop-ops-local' : '');
   const name = process.env.ADMIN_NAME?.trim() || 'BOOP Ops';
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase() || `${username}@boop.local`;
 
-  if (!email || !password) {
+  if (!username || !password) {
     console.warn(
-      'admin: no ADMIN_EMAIL/ADMIN_PASSWORD set and no admin users exist — dashboard login will stay locked until credentials are configured',
+      'admin: no ADMIN_USERNAME/ADMIN_PASSWORD set and no admin users exist — dashboard login will stay locked until credentials are configured',
     );
     return;
   }
 
   await sql(
-    `insert into admin_users (id, email, name, password_hash) values ($1,$2,$3,$4)`,
-    [newId('admin'), email, name, hashPassword(password)],
+    `insert into admin_users (id, email, username, name, password_hash) values ($1,$2,$3,$4,$5)`,
+    [newId('admin'), email, username, name, hashPassword(password)],
   );
-  console.log(`admin: bootstrapped ops user ${email}`);
+  console.log(`admin: bootstrapped ops user ${username}`);
 }
 
 export async function loginAdmin(
-  emailInput: string,
+  usernameInput: string,
   password: string,
-): Promise<{ token: string; email: string; name: string } | null> {
-  const email = emailInput.trim().toLowerCase();
-  if (!email || !password) return null;
+): Promise<{ token: string; username: string; name: string } | null> {
+  const username = normalizeUsername(usernameInput);
+  if (!username || !password) return null;
 
-  const rows = await sql<{ id: string; email: string; name: string; password_hash: string }>(
-    `select id, email, name, password_hash from admin_users where email = $1`,
-    [email],
+  const rows = await sql<{ id: string; username: string; name: string; password_hash: string }>(
+    `select id, username, name, password_hash from admin_users where username = $1`,
+    [username],
   );
   const admin = rows[0];
   if (!admin || !verifyPassword(password, admin.password_hash)) return null;
@@ -71,7 +80,7 @@ export async function loginAdmin(
     [token, admin.id, String(SESSION_DAYS)],
   );
 
-  return { token, email: admin.email, name: admin.name };
+  return { token, username: admin.username, name: admin.name };
 }
 
 export async function logoutAdmin(token: string): Promise<void> {

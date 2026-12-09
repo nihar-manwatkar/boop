@@ -5,7 +5,7 @@ import { setAdminToken } from './adminSession';
 
 export default function AdminLogin() {
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -24,7 +24,7 @@ export default function AdminLogin() {
         if (cancelled) return;
         setReady(false);
         setSetupMessage(
-          'Boop is live, but the backend is still finishing setup. Confirm Publish in Cursor, add your ops email/password in the secure form, then refresh.',
+          'Boop is live, but the backend is still finishing setup. Confirm Publish in Cursor, add your ops username/password in the secure form, then refresh.',
         );
       }
     })();
@@ -38,7 +38,7 @@ export default function AdminLogin() {
     setLoading(true);
     setError(null);
     try {
-      const { token } = await adminLogin(email, password);
+      const { token } = await adminLogin(username, password);
       setAdminToken(token);
       navigate('/admin');
     } catch (err) {
@@ -53,23 +53,23 @@ export default function AdminLogin() {
       <form className="admin-login-card" onSubmit={handleSubmit}>
         <p className="admin-kicker">BOOP Ops</p>
         <h1>Business dashboard</h1>
-        <p className="admin-subtitle">Sign in to see users, matches, and growth.</p>
+        <p className="admin-subtitle">Sign in with your username and password.</p>
 
         <div className={`admin-setup-banner ${ready ? 'ready' : 'waiting'}`}>
           {setupMessage}
         </div>
 
         <div className="form-group">
-          <label className="form-label" htmlFor="admin-email">
-            Email
+          <label className="form-label" htmlFor="admin-username">
+            Username
           </label>
           <input
-            id="admin-email"
+            id="admin-username"
             className="form-input"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@boop.app"
+            type="text"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="admin"
             autoComplete="username"
             autoFocus
             required

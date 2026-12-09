@@ -86,10 +86,10 @@ export function fetchSetupStatus() {
   }>('/api/setup');
 }
 
-export function adminLogin(email: string, password: string) {
-  return request<{ token: string; email: string; name: string }>('/api/admin/login', {
+export function adminLogin(username: string, password: string) {
+  return request<{ token: string; username: string; name: string }>('/api/admin/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ username, password }),
   });
 }
 

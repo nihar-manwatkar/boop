@@ -114,7 +114,7 @@ async function getSetupStatus(): Promise<SetupStatus> {
       database,
       adminReady: false,
       message:
-        'Boop is live, but the shared database is not connected yet. Confirm Publish in Cursor, then add your ops email and password in the secure form.',
+        'Boop is live, but the shared database is not connected yet. Confirm Publish in Cursor, then add your ops username and password in the secure form.',
     };
   }
 
@@ -127,7 +127,7 @@ async function getSetupStatus(): Promise<SetupStatus> {
       adminReady,
       message: adminReady
         ? 'Ops dashboard is ready.'
-        : 'Database is connected. Add ADMIN_EMAIL and ADMIN_PASSWORD in the secure form, then refresh.',
+        : 'Database is connected. Add ADMIN_USERNAME and ADMIN_PASSWORD in the secure form, then refresh.',
     };
   } catch (error) {
     console.error('setup status failed', error);
@@ -528,15 +528,15 @@ export async function createApp(options: { serveStatic?: boolean } = {}) {
         return;
       }
 
-      const email = String(req.body?.email || '');
+      const username = String(req.body?.username || req.body?.email || '');
       const password = String(req.body?.password || '');
-      const session = await loginAdmin(email, password);
+      const session = await loginAdmin(username, password);
       if (!session) {
-        res.status(401).json({ error: 'Invalid email or password' });
+        res.status(401).json({ error: 'Invalid username or password' });
         return;
       }
-      await trackEvent('admin_dashboard_viewed', null, { via: 'login', email: session.email });
-      res.json({ token: session.token, email: session.email, name: session.name });
+      await trackEvent('admin_dashboard_viewed', null, { via: 'login', username: session.username });
+      res.json({ token: session.token, username: session.username, name: session.name });
     } catch (error) {
       console.error('admin login failed', error);
       res.status(500).json({ error: 'Could not log in to admin' });
