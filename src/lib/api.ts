@@ -661,7 +661,7 @@ const supabaseApi = {
     const rows = users.data ?? [];
     return {
       users: users.count ?? rows.length,
-      activeUsers: rows.filter((u) => u.status === 'active').length,
+      activeUsers: rows.filter((u: { status?: string }) => u.status === 'active').length,
       matches: matches.count ?? 0,
       messages: messages.count ?? 0,
       openReports: reports.count ?? 0,

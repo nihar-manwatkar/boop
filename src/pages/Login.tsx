@@ -9,6 +9,7 @@ export default function Login() {
   const { requestOtp, verifyOtp, error, clearError } = useApp();
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
+  const [demoCode, setDemoCode] = useState<string | null>(null);
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [loading, setLoading] = useState(false);
 
@@ -20,7 +21,8 @@ export default function Login() {
     }
     setLoading(true);
     try {
-      await requestOtp(phone);
+      const result = await requestOtp(phone);
+      setDemoCode(result.demoCode ?? null);
       setOtp('');
       setStep('otp');
     } catch {
@@ -63,9 +65,11 @@ export default function Login() {
           <p>Sign in with your mobile number</p>
         </div>
 
-        <div className="demo-banner">
-          Dev login — use any number, OTP is always <strong>123456</strong>
-        </div>
+        {demoCode && step === 'otp' && (
+          <div className="demo-banner">
+            Your one-time code is <strong>{demoCode}</strong>
+          </div>
+        )}
 
         {error && <div className="error-banner">{error}</div>}
 
@@ -96,7 +100,7 @@ export default function Login() {
         ) : (
           <form className="auth-form" onSubmit={handleVerify}>
             <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 12 }}>
-              Dummy code for <strong>+91 {phone.replace(/\D/g, '').slice(-10)}</strong>
+              Enter the code sent for <strong>+91 {phone.replace(/\D/g, '').slice(-10)}</strong>
             </p>
             <div className="form-group">
               <label className="form-label">Enter OTP</label>
@@ -104,7 +108,7 @@ export default function Login() {
                 className="form-input"
                 type="text"
                 inputMode="numeric"
-                placeholder="123456"
+                placeholder="6-digit code"
                 value={otp}
                 onChange={(e) => setOtp(e.target.value)}
                 required
