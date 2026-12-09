@@ -3,19 +3,36 @@ import { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
 
 const databaseUrl = process.env.DATABASE_URL?.trim() ?? '';
+const onVercel = process.env.VERCEL === '1';
 
 const cache = globalThis as unknown as {
   dbPool?: pg.Pool;
   dbLocal?: Promise<PGlite>;
 };
 
+export function hasDatabaseUrl(): boolean {
+  return databaseUrl !== '';
+}
+
 export async function sql<T = Record<string, unknown>>(
   text: string,
   params: unknown[] = [],
 ): Promise<T[]> {
   if (databaseUrl !== '') {
-    cache.dbPool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
+    cache.dbPool ??= new pg.Pool({
+      connectionString: databaseUrl,
+      max: 5,
+      ssl: databaseUrl.includes('localhost') || databaseUrl.includes('127.0.0.1')
+        ? undefined
+        : { rejectUnauthorized: false },
+    });
     return (await cache.dbPool.query(text, params)).rows as T[];
+  }
+
+  if (onVercel) {
+    throw new Error(
+      'DATABASE_URL is required on Vercel. Add a Postgres connection string in project environment variables.',
+    );
   }
 
   cache.dbLocal ??= startLocal().catch((error: unknown) => {

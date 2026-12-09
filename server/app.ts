@@ -2,12 +2,13 @@ import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sql } from './db.js';
+import { hasDatabaseUrl, sql } from './db.js';
 import { newId } from './ids.js';
 import { ensureSeedData } from './seed.js';
-import { ADMIN_SESSION_TOKEN, requireAdmin, verifyAdminPasscode } from './adminAuth.js';
+import { ensureAdminBootstrap, loginAdmin, logoutAdmin, requireAdmin } from './adminAuth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const onVercel = process.env.VERCEL === '1';
 
 type UserRow = {
   id: string;
@@ -98,15 +99,24 @@ async function touchUser(userId: string) {
   await sql(`update users set last_active_at = now() where id = $1`, [userId]);
 }
 
-export async function createApp() {
-  await ensureSeedData();
+export async function createApp(options: { serveStatic?: boolean } = {}) {
+  const serveStatic = options.serveStatic ?? !onVercel;
+
+  // Demo seed is local-only. Production / Vercel should start empty and grow from real users.
+  if (!hasDatabaseUrl() && process.env.VERCEL !== '1' && process.env.NODE_ENV !== 'production') {
+    await ensureSeedData();
+  }
+  await ensureAdminBootstrap();
 
   const app = express();
   app.use(cors());
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
+    res.json({
+      ok: true,
+      database: hasDatabaseUrl() ? 'postgres' : onVercel ? 'missing' : 'pglite',
+    });
   });
 
   app.post('/api/auth/signup', async (req, res) => {
@@ -456,16 +466,30 @@ export async function createApp() {
 
   app.post('/api/admin/login', async (req, res) => {
     try {
-      const passcode = String(req.body?.passcode || '');
-      if (!verifyAdminPasscode(passcode)) {
-        res.status(401).json({ error: 'Invalid passcode' });
+      const email = String(req.body?.email || '');
+      const password = String(req.body?.password || '');
+      const session = await loginAdmin(email, password);
+      if (!session) {
+        res.status(401).json({ error: 'Invalid email or password' });
         return;
       }
-      await trackEvent('admin_dashboard_viewed', null, { via: 'login' });
-      res.json({ token: ADMIN_SESSION_TOKEN });
+      await trackEvent('admin_dashboard_viewed', null, { via: 'login', email: session.email });
+      res.json({ token: session.token, email: session.email, name: session.name });
     } catch (error) {
       console.error('admin login failed', error);
       res.status(500).json({ error: 'Could not log in to admin' });
+    }
+  });
+
+  app.post('/api/admin/logout', requireAdmin, async (req, res) => {
+    try {
+      const header = req.header('authorization') || '';
+      const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+      await logoutAdmin(token);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('admin logout failed', error);
+      res.status(500).json({ error: 'Could not log out' });
     }
   });
 
@@ -482,10 +506,20 @@ export async function createApp() {
       const [signups7d] = await sql<{ count: string }>(
         `select count(*)::text as count from users where created_at >= now() - interval '7 days'`,
       );
+      const [likes7d] = await sql<{ count: string }>(
+        `select count(*)::text as count from swipes where liked = true and created_at >= now() - interval '7 days'`,
+      );
+      const [matches7d] = await sql<{ count: string }>(
+        `select count(*)::text as count from matches where matched_at >= now() - interval '7 days'`,
+      );
 
       const likeCount = Number(likes.count);
       const matchCount = Number(matches.count);
       const matchRate = likeCount === 0 ? 0 : Math.round((matchCount / likeCount) * 1000) / 10;
+      const likes7dCount = Number(likes7d.count);
+      const matches7dCount = Number(matches7d.count);
+      const matchRate7d =
+        likes7dCount === 0 ? 0 : Math.round((matches7dCount / likes7dCount) * 1000) / 10;
 
       const signupsByDay = await sql<{ day: string; count: string }>(
         `select to_char(date_trunc('day', created_at), 'YYYY-MM-DD') as day, count(*)::text as count
@@ -508,14 +542,25 @@ export async function createApp() {
       );
 
       res.json({
+        northStar: {
+          key: 'match_rate_7d',
+          label: 'Weekly match rate',
+          value: matchRate7d,
+          unit: '%',
+          detail: `${matches7dCount} matches from ${likes7dCount} likes in the last 7 days`,
+          why: 'This is the product heartbeat: how often interest turns into a real meetup opportunity.',
+        },
         metrics: {
           totalUsers: Number(users.count),
           activeUsers7d: Number(active7d.count),
           signups7d: Number(signups7d.count),
           totalMatches: matchCount,
+          matches7d: matches7dCount,
           totalSwipes: Number(swipes.count),
           totalLikes: likeCount,
+          likes7d: likes7dCount,
           matchRate,
+          matchRate7d,
           messagesSent: Number(messages.count),
         },
         signupsByDay: signupsByDay.map((row) => ({ day: row.day, count: Number(row.count) })),
@@ -588,13 +633,15 @@ export async function createApp() {
     }
   });
 
-  const distPath = path.resolve(__dirname, '../dist');
-  app.use(express.static(distPath));
-  app.get(/^\/(?!api).*/, (_req, res) => {
-    res.sendFile(path.join(distPath, 'index.html'), (err) => {
-      if (err) res.status(404).json({ error: 'Not found' });
+  if (serveStatic) {
+    const distPath = path.resolve(__dirname, '../dist');
+    app.use(express.static(distPath));
+    app.get(/^\/(?!api).*/, (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'), (err) => {
+        if (err) res.status(404).json({ error: 'Not found' });
+      });
     });
-  });
+  }
 
   return app;
 }

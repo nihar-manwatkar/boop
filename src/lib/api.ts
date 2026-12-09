@@ -77,23 +77,41 @@ export function trackEvent(name: string, userId?: string | null, properties: Rec
   }).catch(() => ({ ok: false }));
 }
 
-export function adminLogin(passcode: string) {
-  return request<{ token: string }>('/api/admin/login', {
+export function adminLogin(email: string, password: string) {
+  return request<{ token: string; email: string; name: string }>('/api/admin/login', {
     method: 'POST',
-    body: JSON.stringify({ passcode }),
+    body: JSON.stringify({ email, password }),
   });
+}
+
+export function adminLogout(token: string) {
+  return request<{ ok: boolean }>('/api/admin/logout', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  }).catch(() => ({ ok: false }));
 }
 
 export function adminOverview(token: string) {
   return request<{
+    northStar: {
+      key: string;
+      label: string;
+      value: number;
+      unit: string;
+      detail: string;
+      why: string;
+    };
     metrics: {
       totalUsers: number;
       activeUsers7d: number;
       signups7d: number;
       totalMatches: number;
+      matches7d: number;
       totalSwipes: number;
       totalLikes: number;
+      likes7d: number;
       matchRate: number;
+      matchRate7d: number;
       messagesSent: number;
     };
     signupsByDay: Array<{ day: string; count: number }>;

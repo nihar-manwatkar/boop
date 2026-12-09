@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { adminMatches, adminOverview, adminUsers } from '../../lib/api';
+import { adminLogout, adminMatches, adminOverview, adminUsers } from '../../lib/api';
 import { clearAdminToken, getAdminToken } from './adminSession';
 
 type Tab = 'overview' | 'users' | 'matches';
@@ -81,6 +81,8 @@ export default function AdminDashboard() {
           <button
             className="admin-link-btn ghost"
             onClick={() => {
+              const current = getAdminToken();
+              if (current) void adminLogout(current);
               clearAdminToken();
               navigate('/admin/login');
             }}
@@ -109,6 +111,22 @@ export default function AdminDashboard() {
 
       {!loading && overview && tab === 'overview' && (
         <section className="admin-section">
+          <div className="admin-north-star">
+            <div>
+              <p className="admin-kicker">North-star metric</p>
+              <h2>{overview.northStar.label}</h2>
+              <p className="admin-subtitle">{overview.northStar.why}</p>
+              <p className="admin-muted">{overview.northStar.detail}</p>
+            </div>
+            <div className="admin-north-star-value">
+              <strong>
+                {overview.northStar.value}
+                {overview.northStar.unit}
+              </strong>
+              <span>Last 7 days</span>
+            </div>
+          </div>
+
           <div className="admin-metric-grid">
             <article>
               <span>Total users</span>
@@ -123,11 +141,11 @@ export default function AdminDashboard() {
               <strong>{overview.metrics.signups7d}</strong>
             </article>
             <article>
-              <span>Matches</span>
-              <strong>{overview.metrics.totalMatches}</strong>
+              <span>Matches (7d)</span>
+              <strong>{overview.metrics.matches7d}</strong>
             </article>
             <article>
-              <span>Match rate</span>
+              <span>All-time match rate</span>
               <strong>{overview.metrics.matchRate}%</strong>
             </article>
             <article>
