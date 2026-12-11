@@ -1,4 +1,6 @@
 import { TEST_COHORT } from '../data/testCohort';
+import { friendlyPhotoError, optimizeImageForWeb } from './imageOptimize';
+import { persistDataUrlLocally, storeOptimizedPhotoLocally } from './photoStore';
 import {
   buildDailySeries,
   countByOnboarding,
@@ -88,6 +90,11 @@ interface DemoState {
   events: { eventName: string; userId?: string; properties: Record<string, unknown>; createdAt: string }[];
 }
 
+async function compactDemoPhoto(photo: string) {
+  if (photo.startsWith('data:')) return persistDataUrlLocally(photo);
+  return photo;
+}
+
 function uid(prefix = 'id') {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
 }
@@ -114,7 +121,16 @@ function load(): DemoState {
 }
 
 function save(state: DemoState) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (error) {
+    const name = error instanceof DOMException ? error.name : '';
+    const message = error instanceof Error ? error.message : '';
+    if (name === 'QuotaExceededError' || /quota/i.test(message)) {
+      throw new Error('Could not save on this device. Remove a photo and try again.');
+    }
+    throw error;
+  }
 }
 
 const ADMIN_PASS_KEY = 'boop-demo-admin-pass';
@@ -439,7 +455,8 @@ export const demoApi = {
     const state = load();
     const user = state.users[state.sessionUserId!];
     if (!user) throw new Error('Not signed in');
-    user.pet = { id: user.pet?.id ?? uid('pet'), ...data };
+    const photos = await Promise.all(data.photos.map((photo) => compactDemoPhoto(photo)));
+    user.pet = { id: user.pet?.id ?? uid('pet'), ...data, photos };
     user.onboardingStep = 'parent';
     state.events.push({
       eventName: 'onboarding_pet_complete',
@@ -471,7 +488,7 @@ export const demoApi = {
       gender: data.gender,
       interests: data.interests,
       bio: data.bio,
-      photo: data.photo,
+      photo: data.photo ? await compactDemoPhoto(data.photo) : data.photo,
     };
     user.neighborhood = data.neighborhood;
     // Store coords on user object for demo discover later
@@ -956,11 +973,26 @@ export const demoApi = {
   },
 
   async uploadPhoto(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error('Failed to read photo'));
-      reader.readAsDataURL(file);
-    });
+    try {
+      const optimized = await optimizeImageForWeb(file);
+      const ref = await storeOptimizedPhotoLocally(optimized.blob);
+      const state = load();
+      state.events.push({
+        eventName: 'photo_upload_success',
+        userId: state.sessionUserId ?? undefined,
+        properties: {
+          originalBytes: optimized.originalBytes,
+          compressedBytes: optimized.compressedBytes,
+          width: optimized.width,
+          height: optimized.height,
+          storage: 'local',
+        },
+        createdAt: new Date().toISOString(),
+      });
+      save(state);
+      return ref;
+    } catch (error) {
+      throw new Error(friendlyPhotoError(error));
+    }
   },
 };

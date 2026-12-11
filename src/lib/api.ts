@@ -9,6 +9,8 @@ import {
 import { demoApi } from './demoStore';
 import { isDemoMode } from './config';
 import { supabase } from './supabase';
+import { friendlyPhotoError, optimizeImageForWeb } from './imageOptimize';
+import { storageRef } from './photoStore';
 import type {
   AdminStats,
   AdminUserRow,
@@ -857,12 +859,29 @@ const supabaseApi = {
     if (!supabase) throw new Error('Supabase not configured');
     const user = await loadSupabaseUser();
     if (!user?.id) throw new Error('Not signed in');
-    const ext = file.name.split('.').pop() || 'jpg';
-    const path = `${user.id}/${Date.now()}.${ext}`;
-    const { error } = await supabase.storage.from('pet-photos').upload(path, file, { upsert: true });
-    if (error) throw error;
-    const { data } = supabase.storage.from('pet-photos').getPublicUrl(path);
-    return data.publicUrl;
+
+    try {
+      const optimized = await optimizeImageForWeb(file);
+      const path = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${optimized.extension}`;
+      const { error } = await supabase.storage.from('pet-photos').upload(path, optimized.blob, {
+        upsert: false,
+        contentType: optimized.contentType,
+        cacheControl: '3600',
+      });
+      if (error) throw error;
+      await this.track('photo_upload_success', {
+        originalBytes: optimized.originalBytes,
+        compressedBytes: optimized.compressedBytes,
+        width: optimized.width,
+        height: optimized.height,
+        contentType: optimized.contentType,
+      });
+      return storageRef(path);
+    } catch (error) {
+      const reason = friendlyPhotoError(error);
+      await this.track('photo_upload_failed', { reason }).catch(() => undefined);
+      throw new Error(reason);
+    }
   },
 };
 

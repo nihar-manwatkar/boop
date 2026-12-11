@@ -6,6 +6,7 @@ import { PURPOSE_LABELS } from '../data/purposes';
 import { trainingLabel } from '../data/training';
 import { useApp } from '../context/AppContext';
 import SafetySheet, { safetySubjectId } from './SafetySheet';
+import PhotoImg from './PhotoImg';
 
 interface DogProfileSheetProps {
   dog: DogProfile;
@@ -74,7 +75,7 @@ export default function DogProfileSheet({ dog, busy, onClose, onAction }: DogPro
           onClick={nextPhoto}
           aria-label={photos.length > 1 ? 'Next photo' : `${dog.name}'s photo`}
         >
-          {photos[photoIndex] && <img src={photos[photoIndex]} alt={dog.name} />}
+          {photos[photoIndex] && <PhotoImg src={photos[photoIndex]} alt={dog.name} />}
           {photos.length > 1 && (
             <span className="dog-profile-dots">
               {photos.map((_, i) => (
@@ -119,7 +120,7 @@ export default function DogProfileSheet({ dog, busy, onClose, onAction }: DogPro
 
         <div className="dog-profile-parent">
           {ownerPhoto ? (
-            <img src={ownerPhoto} alt={dog.owner.name} />
+            <PhotoImg src={ownerPhoto} alt={dog.owner.name} />
           ) : (
             <span className="dog-profile-parent-fallback" aria-hidden>
               {dog.owner.name?.slice(0, 1) || 'P'}
