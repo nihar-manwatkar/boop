@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { motion, useMotionValue, useTransform, type PanInfo } from 'framer-motion';
 import { MapPin } from 'lucide-react';
 import type { DogProfile } from '../types';
+import PhotoImg from './PhotoImg';
 
 interface SwipeCardProps {
   dog: DogProfile;
@@ -85,7 +86,7 @@ export default function SwipeCard({ dog, onSwipe, onOpen, isTop, index }: SwipeC
       exit={{ x: 300, opacity: 0, transition: { duration: 0.3 } }}
       whileDrag={{ cursor: 'grabbing' }}
     >
-      <img src={dog.photos[0]} alt={dog.name} draggable={false} />
+      <PhotoImg src={dog.photos[0]} alt={dog.name} draggable={false} />
 
       {isTop && (
         <>

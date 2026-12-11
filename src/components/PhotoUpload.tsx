@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { Camera, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import PhotoImg from './PhotoImg';
+import { friendlyPhotoError } from '../lib/imageOptimize';
 
 interface PhotoUploadProps {
   photos: string[];
@@ -30,7 +32,7 @@ export default function PhotoUpload({ photos, max, onChange, label }: PhotoUploa
       }
       onChange([...photos, ...urls].slice(0, max));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Upload failed');
+      setError(friendlyPhotoError(e));
     } finally {
       setUploading(false);
       if (inputRef.current) inputRef.current.value = '';
@@ -45,7 +47,7 @@ export default function PhotoUpload({ photos, max, onChange, label }: PhotoUploa
       <div className="photo-slots">
         {photos.map((src, i) => (
           <div key={src + i} className="photo-slot filled">
-            <img src={src} alt={`Photo ${i + 1}`} />
+            <PhotoImg src={src} alt={`Photo ${i + 1}`} />
             <button type="button" className="photo-remove" onClick={() => remove(i)} aria-label="Remove photo">
               <X size={14} />
             </button>

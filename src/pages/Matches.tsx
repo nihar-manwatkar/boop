@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import BottomNav from '../components/BottomNav';
 import type { Match } from '../types';
+import PhotoImg from '../components/PhotoImg';
 
 interface ChatPreview {
   lastMessage: string;
@@ -60,7 +61,7 @@ export default function Matches() {
                 aria-label={match.dog.name}
               >
                 <div className="chat-avatar-frame">
-                  <img src={match.dog.photos[0]} alt="" />
+                  <PhotoImg src={match.dog.photos[0]} alt="" />
                   <span className="chat-avatar-active" />
                 </div>
               </button>
@@ -81,7 +82,7 @@ export default function Matches() {
             const preview = previews[match.id];
             return (
               <div key={match.id} className="match-item" onClick={() => openChat(match)}>
-                <img src={match.dog.photos[0]} alt="" />
+                <PhotoImg src={match.dog.photos[0]} alt="" />
                 <div className="match-item-info">
                   <h4>{match.dog.name}</h4>
                   <p>{preview?.lastMessage ?? 'Loading…'}</p>

@@ -3,6 +3,7 @@ import { Bell, Shield } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import BottomNav from '../components/BottomNav';
 import { PURPOSE_LABELS } from '../data/purposes';
+import PhotoImg from '../components/PhotoImg';
 import { trainingLabel } from '../data/training';
 
 export default function Profile() {
@@ -33,7 +34,7 @@ export default function Profile() {
         </div>
 
         <div className="profile-card">
-          {dog.photos?.[0] && <img className="profile-hero" src={dog.photos[0]} alt={dog.name || 'Your pup'} />}
+          {dog.photos?.[0] && <PhotoImg className="profile-hero" src={dog.photos[0]} alt={dog.name || 'Your pup'} />}
           <div className="dog-profile-name">
             <h2>{dog.name || 'Your pup'}</h2>
             {dog.age ? <span>{dog.age}</span> : null}
@@ -53,7 +54,7 @@ export default function Profile() {
           )}
           <div className="dog-profile-parent">
             {owner.photos?.[0] ? (
-              <img src={owner.photos[0]} alt={owner.name || 'You'} />
+              <PhotoImg src={owner.photos[0]} alt={owner.name || 'You'} />
             ) : (
               <span className="dog-profile-parent-fallback">{owner.name?.slice(0, 1) || 'Y'}</span>
             )}

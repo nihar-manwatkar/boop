@@ -4,6 +4,7 @@ import { ArrowLeft, Send, Flag } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { ChatMessage } from '../types';
 import SafetySheet, { safetySubjectId } from '../components/SafetySheet';
+import PhotoImg from '../components/PhotoImg';
 
 const QUICK_REPLIES = [
   'Saturday morning works!',
@@ -104,7 +105,7 @@ export default function Chat() {
           <button className="back-btn" onClick={() => navigate('/matches')}>
             <ArrowLeft size={22} />
           </button>
-          <img src={match.dog.photos[0]} alt={match.dog.name} />
+          <PhotoImg src={match.dog.photos[0]} alt={match.dog.name} />
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 700, color: 'var(--text)' }}>{match.dog.name}</div>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>

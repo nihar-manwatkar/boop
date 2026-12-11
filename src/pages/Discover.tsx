@@ -8,6 +8,7 @@ import DogProfileSheet from '../components/DogProfileSheet';
 import MatchModal from '../components/MatchModal';
 import FilterModal from '../components/FilterModal';
 import BottomNav from '../components/BottomNav';
+import PhotoImg from '../components/PhotoImg';
 import type { DogProfile, SwipeAction } from '../types';
 
 export default function Discover() {
@@ -103,7 +104,7 @@ export default function Discover() {
               aria-label="My profile"
             >
               {profilePhoto ? (
-                <img src={profilePhoto} alt={user.dog.name || 'My dog'} />
+                <PhotoImg src={profilePhoto} alt={user.dog.name || 'My dog'} />
               ) : (
                 <span
                   style={{

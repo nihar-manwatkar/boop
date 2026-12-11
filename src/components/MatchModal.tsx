@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { Heart, MessageCircle, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { DogProfile } from '../types';
+import { useResolvedPhoto } from './PhotoImg';
 
 interface MatchModalProps {
   dog: DogProfile;
@@ -11,7 +12,8 @@ interface MatchModalProps {
 
 export default function MatchModal({ dog, onChat, onKeepSwiping }: MatchModalProps) {
   const { user, track } = useApp();
-  const myDogPhoto = user.dog.photos?.[0] || dog.photos[0];
+  const myDogPhoto = useResolvedPhoto(user.dog.photos?.[0] || dog.photos[0]);
+  const theirDogPhoto = useResolvedPhoto(dog.photos[0]);
 
   return (
     <motion.div
@@ -48,7 +50,7 @@ export default function MatchModal({ dog, onChat, onKeepSwiping }: MatchModalPro
           />
           <motion.img
             className="match-photo match-photo-right"
-            src={dog.photos[0]}
+            src={theirDogPhoto}
             alt={dog.name}
             initial={{ x: 48, opacity: 0, rotate: 18 }}
             animate={{ x: 0, opacity: 1, rotate: 12 }}
