@@ -7,7 +7,8 @@ import {
   pct,
 } from './adminHealth';
 import { demoApi } from './demoStore';
-import { isDemoMode } from './config';
+import { sharedApi } from './sharedApi';
+import { isDemoMode, usesSupabase } from './config';
 import { supabase } from './supabase';
 import { friendlyPhotoError, optimizeImageForWeb } from './imageOptimize';
 import { storageRef } from './photoStore';
@@ -885,6 +886,6 @@ const supabaseApi = {
   },
 };
 
-export const api = isDemoMode ? demoApi : supabaseApi;
+export const api = isDemoMode ? demoApi : usesSupabase ? supabaseApi : sharedApi;
 
 export { isDemoMode };

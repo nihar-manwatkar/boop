@@ -13,6 +13,8 @@ dist-ssr
 *.local
 .vercel
 .pglite/
+.data/
+server/runtime-db.json
 
 # Editor directories and files
 .vscode/*

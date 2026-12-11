@@ -149,6 +149,18 @@ export default function AdminOverview() {
 
   return (
     <div className="admin-health">
+      {stats.databaseClaimUrl ? (
+        <div className="demo-banner" style={{ marginBottom: 16 }}>
+          Shared alpha data is on a temporary database
+          {stats.databaseExpiresAt
+            ? ` until ${new Date(stats.databaseExpiresAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST`
+            : ''}
+          . Claim it to keep tester accounts:{' '}
+          <a href={stats.databaseClaimUrl} target="_blank" rel="noreferrer">
+            Keep this database
+          </a>
+        </div>
+      ) : null}
       <header className="admin-health-header">
         <div>
           <h1>App health</h1>

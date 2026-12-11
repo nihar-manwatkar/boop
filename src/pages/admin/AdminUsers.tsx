@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import type { AdminUserRow, UserStatus } from '../../types';
 
@@ -7,8 +7,10 @@ export default function AdminUsers() {
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const queryRef = useRef(query);
+  queryRef.current = query;
 
-  const load = async (q = query) => {
+  const load = async (q = queryRef.current) => {
     try {
       setUsers(await api.adminUsers(q));
     } catch (e) {
@@ -17,7 +19,13 @@ export default function AdminUsers() {
   };
 
   useEffect(() => {
-    load();
+    void load();
+    const timer = window.setInterval(() => {
+      void load();
+    }, 10000);
+    return () => window.clearInterval(timer);
+    // Refresh keeps newly signed-up testers visible without reopening the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const update = async (id: string, patch: Parameters<typeof api.adminUpdateUser>[1]) => {
@@ -79,7 +87,12 @@ export default function AdminUsers() {
         <button className="btn btn-primary" onClick={() => load()}>
           Search
         </button>
+        <button className="btn btn-secondary" onClick={() => load()}>
+          Refresh
+        </button>
       </div>
+
+      {users.length === 0 && <p className="muted">No users match this search.</p>}
 
       <div className="admin-table-wrap">
         <table className="admin-table">
@@ -101,7 +114,12 @@ export default function AdminUsers() {
                   <div className="muted">{u.petName || 'No pet'} · {u.neighborhood || u.city}</div>
                   {u.isVerified && <span className="badge-verified">Verified</span>}
                 </td>
-                <td>{u.phone || '—'}</td>
+                <td>
+                  {u.phone || '—'}
+                  <div className="muted">
+                    {new Date(u.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                  </div>
+                </td>
                 <td>
                   <span className={`status-pill status-${u.status}`}>{u.status}</span>
                 </td>

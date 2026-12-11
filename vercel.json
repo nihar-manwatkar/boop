@@ -15,6 +15,7 @@
     }
   ],
   "rewrites": [
-    { "source": "/((?!sw\\.js|manifest\\.webmanifest|icons/).*)", "destination": "/index.html" }
+    { "source": "/api/(.*)", "destination": "/api" },
+    { "source": "/((?!sw\\.js|manifest\\.webmanifest|icons/|api/).*)", "destination": "/index.html" }
   ]
 }

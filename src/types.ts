@@ -183,4 +183,6 @@ export interface AdminStats {
   events7d: number;
   funnel7d: AdminFunnelStats;
   daily: AdminDailyPoint[];
+  databaseClaimUrl?: string | null;
+  databaseExpiresAt?: string | null;
 }

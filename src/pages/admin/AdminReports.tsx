@@ -15,7 +15,11 @@ export default function AdminReports() {
   };
 
   useEffect(() => {
-    load();
+    void load();
+    const timer = window.setInterval(() => {
+      void load();
+    }, 12000);
+    return () => window.clearInterval(timer);
   }, []);
 
   const resolve = async (id: string, status: 'resolved' | 'dismissed') => {
@@ -62,7 +66,7 @@ export default function AdminReports() {
             <tbody>
               {reports.map((r) => (
                 <tr key={r.id}>
-                  <td>{new Date(r.createdAt).toLocaleString()}</td>
+                  <td>{new Date(r.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</td>
                   <td>
                     <strong>{r.reason}</strong>
                     {r.details && <div className="muted">{r.details}</div>}
