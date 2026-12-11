@@ -227,8 +227,13 @@ export const sharedApi = {
   },
 
   async adminStats(): Promise<AdminStats> {
-    const result = await call<{ stats: AdminStats }>('adminStats');
-    return result.stats;
+    const result = await call<{ stats: AdminStats; databaseClaimUrl?: string | null; databaseExpiresAt?: string | null }>(
+      'adminStats',
+    );
+    return Object.assign(result.stats, {
+      databaseClaimUrl: result.databaseClaimUrl,
+      databaseExpiresAt: result.databaseExpiresAt,
+    });
   },
 
   async adminUsers(query = ''): Promise<AdminUserRow[]> {

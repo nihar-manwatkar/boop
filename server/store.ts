@@ -1,6 +1,9 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import runtimeDb from './runtime-db.json';
 import { TEST_COHORT } from '../src/data/testCohort.ts';
 import type { AlphaState, StoredPhoto, StoredUser } from './types.ts';
 
@@ -96,13 +99,32 @@ export function ensureSeed(state: AlphaState): AlphaState {
   return state;
 }
 
+function runtimeDatabase(): { url: string; claimUrl: string; expiresAt: string } {
+  try {
+    const file = path.join(path.dirname(fileURLToPath(import.meta.url)), 'runtime-db.json');
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as { url?: string; claimUrl?: string; expiresAt?: string };
+    return { url: parsed.url || '', claimUrl: parsed.claimUrl || '', expiresAt: parsed.expiresAt || '' };
+  } catch {
+    const parsed = runtimeDb as { url?: string; claimUrl?: string; expiresAt?: string };
+    return { url: parsed.url || '', claimUrl: parsed.claimUrl || '', expiresAt: parsed.expiresAt || '' };
+  }
+}
+
+export function databaseClaimInfo(): { claimUrl: string; expiresAt: string } | null {
+  const runtime = runtimeDatabase();
+  if (!runtime.claimUrl || process.env.DATABASE_URL || process.env.POSTGRES_URL) return null;
+  return { claimUrl: runtime.claimUrl, expiresAt: runtime.expiresAt };
+}
+
 function databaseUrl(): string | undefined {
   return (
     process.env.DATABASE_URL ||
     process.env.POSTGRES_URL ||
     process.env.POSTGRES_PRISMA_URL ||
     process.env.DATABASE_URL_UNPOOLED ||
-    process.env.POSTGRES_URL_NON_POOLING
+    process.env.POSTGRES_URL_NON_POOLING ||
+    runtimeDatabase().url ||
+    undefined
   );
 }
 

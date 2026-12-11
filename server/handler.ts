@@ -10,7 +10,7 @@ import {
 } from '../src/lib/adminHealth.ts';
 import type { AdminUserRow, DogProfile, MeetPurpose, SwipeAction, UserRole, UserStatus } from '../src/types.ts';
 import { hashOtp, hashPassword, hashToken, randomOtp, randomToken, safeEqual, uid, verifyPassword } from './ids.ts';
-import { databaseConfigured, readPhoto, savePhoto, storageKind, withState } from './store.ts';
+import { databaseClaimInfo, databaseConfigured, readPhoto, savePhoto, storageKind, withState } from './store.ts';
 import type { AlphaState, StoredMatch, StoredUser } from './types.ts';
 
 class AppError extends Error {
@@ -965,7 +965,12 @@ async function dispatch(
     case 'adminStats': {
       return withState((state) => {
         requireAdmin(state, token);
-        return { stats: adminStats(state) };
+        const claim = databaseClaimInfo();
+        return {
+          stats: adminStats(state),
+          databaseClaimUrl: claim?.claimUrl ?? null,
+          databaseExpiresAt: claim?.expiresAt ?? null,
+        };
       });
     }
 
