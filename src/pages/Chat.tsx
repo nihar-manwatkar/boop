@@ -28,15 +28,23 @@ export default function Chat() {
   const [text, setText] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [showSafety, setShowSafety] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const match = matches.find((m) => m.id === matchId);
 
   const load = useCallback(async () => {
-    if (!match) return;
-    const msgs = await getMessages(match.id, match.isSeed);
-    setMessages(msgs);
-  }, [match, getMessages]);
+    if (!match) {
+      await refreshMatches();
+      return;
+    }
+    try {
+      const msgs = await getMessages(match.id, match.isSeed);
+      setMessages(msgs);
+    } catch (e) {
+      setChatError(e instanceof Error ? e.message : 'Could not load messages.');
+    }
+  }, [match, getMessages, refreshMatches]);
 
   useEffect(() => {
     load();
@@ -73,11 +81,17 @@ export default function Chat() {
   }
 
   const handleSend = async (msg?: string) => {
-    const toSend = msg || text;
-    if (!toSend.trim()) return;
+    const toSend = (msg || text).trim();
+    if (!toSend) return;
+    setChatError(null);
     setText('');
-    await sendMessage(match.id, toSend, match.isSeed);
-    await load();
+    try {
+      await sendMessage(match.id, toSend.slice(0, 1000), match.isSeed);
+      await load();
+    } catch (e) {
+      setText(toSend);
+      setChatError(e instanceof Error ? e.message : 'Message could not be sent. Try again.');
+    }
   };
 
   const subjectId = safetySubjectId(match.dog, match.otherUserId);
@@ -130,6 +144,7 @@ export default function Chat() {
               ))}
             </div>
           )}
+          {chatError && <div className="error-banner">{chatError}</div>}
           {messages.map((msg) => (
             <div key={msg.id} className={`chat-bubble ${msg.sender}`}>
               {msg.text}
@@ -151,6 +166,7 @@ export default function Chat() {
             placeholder="Plan your meetup..."
             value={text}
             onChange={(e) => setText(e.target.value)}
+            maxLength={1000}
             onKeyDown={(e) => e.key === 'Enter' && handleSend()}
           />
           <button className="btn btn-primary" style={{ padding: '12px 16px', borderRadius: '50%' }} onClick={() => handleSend()}>

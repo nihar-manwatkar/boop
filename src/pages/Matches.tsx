@@ -12,7 +12,11 @@ interface ChatPreview {
 
 export default function Matches() {
   const navigate = useNavigate();
-  const { matches, getMessages, track } = useApp();
+  const { matches, getMessages, track, refreshMatches } = useApp();
+
+  useEffect(() => {
+    void refreshMatches();
+  }, [refreshMatches]);
   const [previews, setPreviews] = useState<Record<string, ChatPreview>>({});
 
   useEffect(() => {

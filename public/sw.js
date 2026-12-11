@@ -1,5 +1,5 @@
 /* BOOP service worker — enables installability for Add to Home Screen */
-const CACHE = 'boop-shell-v2';
+const CACHE = 'boop-shell-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
@@ -20,6 +20,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   // Only same-origin files. Live account data stays on the network.
   if (url.origin !== self.location.origin) return;
+  // Shared account data must stay live and must not be stored on the device.
+  if (url.pathname.startsWith('/api/')) return;
 
   event.respondWith(
     fetch(request)

@@ -12,11 +12,15 @@ export default function Signup() {
   const [demoCode, setDemoCode] = useState<string | null>(null);
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [loading, setLoading] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     clearError();
-    if (phone.replace(/\D/g, '').length !== 10) {
+    setLocalError(null);
+    const digits = phone.replace(/\D/g, '');
+    if (digits.length !== 10 || !/^[6-9]/.test(digits)) {
+      setLocalError('Enter a valid 10-digit Indian mobile number.');
       return;
     }
     setLoading(true);
@@ -63,11 +67,11 @@ export default function Signup() {
 
         {demoCode && step === 'otp' && (
           <div className="demo-banner">
-            Your one-time code is <strong>{demoCode}</strong>
+            Your one-time code is <strong>{demoCode}</strong>. For this alpha it appears here because SMS is not connected yet.
           </div>
         )}
 
-        {error && <div className="error-banner">{error}</div>}
+        {(localError || error) && <div className="error-banner">{localError || error}</div>}
 
         {step === 'phone' ? (
           <form className="auth-form" onSubmit={handleSendOtp}>
@@ -103,13 +107,37 @@ export default function Signup() {
                 inputMode="numeric"
                 placeholder="6-digit code"
                 value={otp}
-                onChange={(e) => setOtp(e.target.value)}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 required
                 maxLength={6}
               />
             </div>
             <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: 8 }} disabled={loading}>
               {loading ? 'Verifying…' : 'Verify & Create Profile'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              style={{ width: '100%' }}
+              disabled={loading}
+              onClick={async () => {
+                clearError();
+                setLoading(true);
+                try {
+                  const result = await requestOtp(phone);
+                  setDemoCode(result.demoCode ?? null);
+                  setOtp('');
+                } catch {
+                  /* handled */
+                } finally {
+                  setLoading(false);
+                }
+              }}
+            >
+              Send a new code
+            </button>
+            <button type="button" className="btn btn-ghost" style={{ width: '100%' }} onClick={() => setStep('phone')}>
+              Change number
             </button>
           </form>
         )}

@@ -2,6 +2,12 @@
 
 Pet social app for playdates in Mumbai — swipe, match (“It’s a Boop!”), and chat.
 
+## Quick start
+
+By default the app uses a shared backend, so accounts created on one device appear for admin and for other testers. Local development stores that shared data under `.data/`. On Vercel, set `DATABASE_URL` (or `POSTGRES_URL`) so the shared data survives across serverless instances.
+
+Set `VITE_DEMO_MODE=true` only when you want the old browser-only demo.
+
 ## Quick start (demo mode)
 
 No backend required. Data lives in your browser.

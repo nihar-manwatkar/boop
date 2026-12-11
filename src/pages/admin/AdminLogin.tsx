@@ -37,7 +37,7 @@ export default function AdminLogin() {
         {error && <div className="error-banner">{error}</div>}
 
         <p className="admin-login-hint">
-          Use the admin mobile number. The first login sets your password (min 8 characters). Later logins must use that same password.
+          Use the admin mobile number 9999999999. The first login on the shared dashboard sets the password (min 8 characters). Later logins, including from another phone or computer, must use that same password.
         </p>
 
         <div className="form-group">

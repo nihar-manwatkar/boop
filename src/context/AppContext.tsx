@@ -139,8 +139,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const refreshNotifications = useCallback(async () => {
     if (!(await api.getCurrentUser())) return;
-    const n = await api.getNotifications();
-    setNotifications(n);
+    try {
+      const n = await api.getNotifications();
+      setNotifications(n);
+    } catch (e) {
+      console.error(e);
+    }
   }, []);
 
   useEffect(() => {
@@ -153,17 +157,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       } catch (e) {
         console.error(e);
+        setError(e instanceof Error ? e.message : 'Could not load your account. Check your connection and try again.');
       } finally {
         setReady(true);
       }
     })();
 
-    if (!isDemoMode && supabase) {
+    const poll = window.setInterval(() => {
+      void refreshMatches().catch(() => undefined);
+      void refreshNotifications().catch(() => undefined);
+    }, 12000);
+    if (supabase) {
       const { data: sub } = supabase.auth.onAuthStateChange(async () => {
         await refreshUser();
       });
-      return () => sub.subscription.unsubscribe();
+      return () => {
+        window.clearInterval(poll);
+        sub.subscription.unsubscribe();
+      };
     }
+    return () => window.clearInterval(poll);
   }, [refreshUser, refreshMatches, refreshFeed, refreshNotifications]);
 
   const requestOtp = async (email: string) => {
@@ -241,12 +254,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const swipeDog = async (dog: DogProfile, action: SwipeAction) => {
     setFeed((prev) => prev.filter((d) => d.id !== dog.id));
-    const result = await api.swipe(dog, action);
-    if (result.isMatch && result.match) {
-      setMatches((m) => [result.match!, ...m]);
-      await refreshNotifications();
+    try {
+      const result = await api.swipe(dog, action);
+      if (result.isMatch && result.match) {
+        setMatches((m) => [result.match!, ...m.filter((item) => item.id !== result.match!.id)]);
+        await refreshNotifications();
+      }
+      return result;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save that swipe. Try again.');
+      await refreshFeed();
+      throw e;
     }
-    return result;
   };
 
   const getMessages = async (matchId: string, isSeed?: boolean) => {
