@@ -13,6 +13,7 @@ import {
 import type {
   AdminStats,
   AdminUserRow,
+  DeletedAccountRow,
   AppNotification,
   ChatMessage,
   DogProfile,
@@ -88,6 +89,7 @@ interface DemoState {
   reports: ReportRow[];
   blocks: { blockerId: string; blockedId: string }[];
   events: { eventName: string; userId?: string; properties: Record<string, unknown>; createdAt: string }[];
+  deletedAccounts: DeletedAccountRow[];
 }
 
 async function compactDemoPhoto(photo: string) {
@@ -102,7 +104,11 @@ function uid(prefix = 'id') {
 function load(): DemoState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as DemoState;
+    if (raw) {
+      const parsed = JSON.parse(raw) as DemoState;
+      if (!parsed.deletedAccounts) parsed.deletedAccounts = [];
+      return parsed;
+    }
   } catch {
     /* ignore */
   }
@@ -117,6 +123,7 @@ function load(): DemoState {
     reports: [],
     blocks: [],
     events: [],
+    deletedAccounts: [],
   };
 }
 
@@ -436,6 +443,62 @@ export const demoApi = {
     const state = load();
     state.sessionUserId = null;
     save(state);
+  },
+
+  async deleteAccount(reason: string, details?: string) {
+    const state = load();
+    const user = state.users[state.sessionUserId ?? ''];
+    if (!user) throw new Error('Not signed in');
+    const trimmed = reason.trim();
+    if (!trimmed) throw new Error('Choose a reason to delete your profile');
+
+    state.deletedAccounts.unshift({
+      id: uid('del'),
+      userId: user.id,
+      phone: user.phone,
+      email: user.email ?? null,
+      parentName: user.parent?.name ?? null,
+      petName: user.pet?.name ?? null,
+      reason: trimmed,
+      details: details?.trim() || null,
+      deletedAt: new Date().toISOString(),
+    });
+
+    const petId = user.pet?.id;
+    state.swipes = state.swipes.filter((s) => s.swiperId !== user.id && s.targetPetId !== petId);
+    const removedMatchIds = new Set(
+      state.matches
+        .filter((m) => m.userId === user.id || m.otherUserId === user.id)
+        .map((m) => m.id),
+    );
+    state.matches = state.matches.filter((m) => !removedMatchIds.has(m.id));
+    for (const matchId of removedMatchIds) delete state.messages[matchId];
+    state.notifications = state.notifications.filter((n) => (n as { userId?: string }).userId !== user.id);
+
+    user.pet = undefined;
+    user.parent = undefined;
+    user.prefs = undefined;
+    user.neighborhood = undefined;
+    user.onboardingStep = 'pet';
+    user.isVerified = false;
+    user.status = 'active';
+    user.notificationsEnabled = true;
+
+    state.events.push({
+      eventName: 'account_deleted',
+      userId: user.id,
+      properties: { reason: trimmed },
+      createdAt: new Date().toISOString(),
+    });
+    state.sessionUserId = null;
+    save(state);
+  },
+
+  async adminDeletedUsers(): Promise<DeletedAccountRow[]> {
+    const state = load();
+    ensureAdmin(state);
+    save(state);
+    return state.deletedAccounts ?? [];
   },
 
   async savePet(

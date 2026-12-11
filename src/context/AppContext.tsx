@@ -36,6 +36,7 @@ interface AppState {
   verifyOtp: (email: string, code: string) => Promise<UserProfile>;
   loginAdmin: (phone: string, password: string) => Promise<UserProfile>;
   logout: () => Promise<void>;
+  deleteAccount: (reason: string, details?: string) => Promise<void>;
   refreshUser: () => Promise<void>;
   refreshMatches: () => Promise<void>;
   refreshFeed: () => Promise<void>;
@@ -211,6 +212,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setNotifications([]);
   };
 
+  const deleteAccount = async (reason: string, details?: string) => {
+    await api.deleteAccount(reason, details);
+    setUser(defaultUser);
+    setMatches([]);
+    setFeed([]);
+    setNotifications([]);
+  };
+
   const savePet = async (data: Parameters<AppState['savePet']>[0]) => {
     const profile = await api.savePet(data);
     setUser(profile);
@@ -293,6 +302,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       verifyOtp,
       loginAdmin,
       logout,
+      deleteAccount,
       refreshUser,
       refreshMatches,
       refreshFeed,

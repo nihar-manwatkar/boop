@@ -97,6 +97,18 @@ export interface ReportRow {
   createdAt: string;
 }
 
+export interface DeletedAccountRow {
+  id: string;
+  userId: string;
+  phone: string | null;
+  email: string | null;
+  parentName?: string | null;
+  petName?: string | null;
+  reason: string;
+  details?: string | null;
+  deletedAt: string;
+}
+
 export interface AdminUserRow {
   id: string;
   phone: string | null;

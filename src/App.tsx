@@ -16,6 +16,7 @@ import { AdminGate } from './pages/admin/AdminLayout';
 import AddToHomeScreenPrompt from './components/AddToHomeScreenPrompt';
 import AdminOverview from './pages/admin/AdminOverview';
 import AdminUsers from './pages/admin/AdminUsers';
+import AdminDeletedUsers from './pages/admin/AdminDeletedUsers';
 import AdminReports from './pages/admin/AdminReports';
 
 function ProtectedRoute({ children, requireSetup = true }: { children: React.ReactNode; requireSetup?: boolean }) {
@@ -138,6 +139,7 @@ function AppRoutes() {
         <Route path="/admin" element={<AdminGate />}>
           <Route index element={<AdminOverview />} />
           <Route path="users" element={<AdminUsers />} />
+          <Route path="deleted" element={<AdminDeletedUsers />} />
           <Route path="reports" element={<AdminReports />} />
         </Route>
         <Route path="/setup" element={<Navigate to="/setup/pet" replace />} />

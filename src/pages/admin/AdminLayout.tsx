@@ -19,6 +19,7 @@ export default function AdminLayout() {
   const tabs = [
     { path: '/admin', label: 'Health', exact: true },
     { path: '/admin/users', label: 'Users' },
+    { path: '/admin/deleted', label: 'Deleted users' },
     { path: '/admin/reports', label: 'Reports' },
   ];
 
