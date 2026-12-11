@@ -53,21 +53,53 @@ function emptyState(): DirectoryState {
   return { sessions: [], accounts: {}, deleted: [] };
 }
 
+const DIRECTORY_NAMESPACE = 'boop-admin-directory-ce87';
+const DIRECTORY_KEY = '51bb2a5af8469f7f31022346f8601caa9e1d41b8449855d0c30458cafa0c7c8b';
+
+function normalizeState(parsed: Partial<DirectoryState> | null | undefined): DirectoryState {
+  return {
+    sessions: Array.isArray(parsed?.sessions) ? parsed.sessions : [],
+    accounts: parsed?.accounts && typeof parsed.accounts === 'object' ? parsed.accounts : {},
+    deleted: Array.isArray(parsed?.deleted) ? parsed.deleted : [],
+  };
+}
+
+async function readRemoteState(): Promise<DirectoryState> {
+  const response = await fetch(`https://mantledb.sh/v2/${DIRECTORY_NAMESPACE}/state`, {
+    headers: { 'X-Mantle-Key': DIRECTORY_KEY },
+  });
+  if (response.status === 404) return emptyState();
+  if (!response.ok) throw new Error('Could not read the shared account directory');
+  return normalizeState((await response.json()) as Partial<DirectoryState>);
+}
+
+async function writeRemoteState(state: DirectoryState) {
+  const response = await fetch(`https://mantledb.sh/v2/${DIRECTORY_NAMESPACE}/state`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Mantle-Key': DIRECTORY_KEY,
+    },
+    body: JSON.stringify(state),
+  });
+  if (!response.ok) throw new Error('Could not save the shared account directory');
+}
+
 async function readState(): Promise<DirectoryState> {
+  if (process.env.VERCEL) return readRemoteState();
   try {
     const raw = await readFile(storePath(), 'utf8');
-    const parsed = JSON.parse(raw) as DirectoryState;
-    return {
-      sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
-      accounts: parsed.accounts && typeof parsed.accounts === 'object' ? parsed.accounts : {},
-      deleted: Array.isArray(parsed.deleted) ? parsed.deleted : [],
-    };
+    return normalizeState(JSON.parse(raw) as DirectoryState);
   } catch {
     return emptyState();
   }
 }
 
 async function writeState(state: DirectoryState) {
+  if (process.env.VERCEL) {
+    await writeRemoteState(state);
+    return;
+  }
   const file = storePath();
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, JSON.stringify(state));
