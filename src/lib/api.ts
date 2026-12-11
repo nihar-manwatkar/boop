@@ -861,7 +861,7 @@ const supabaseApi = {
     const dbPatch: Record<string, unknown> = {};
     if (patch.status) dbPatch.status = patch.status;
     if (patch.role) dbPatch.role = patch.role;
-    if (patch.isVerified !== undefined) dbPatch.is_verified = patch.isVerified;
+    // Profile verification is not part of the product. Ignore verification patches.
     const { error } = await supabase.from('profiles').update(dbPatch).eq('id', userId);
     if (error) throw error;
     await this.track('admin_user_action', { target: userId, ...patch });
