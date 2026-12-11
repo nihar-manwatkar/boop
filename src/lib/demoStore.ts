@@ -494,6 +494,31 @@ export const demoApi = {
     save(state);
   },
 
+  async directorySnapshot() {
+    const state = load();
+    const now = new Date().toISOString();
+    return {
+      accounts: Object.values(state.users)
+        .filter((u) => !u.isTestCohort && u.role !== 'admin')
+        .map((u) => ({
+          id: u.id,
+          phone: u.phone,
+          email: u.email ?? null,
+          role: u.role,
+          status: u.status,
+          neighborhood: u.neighborhood ?? null,
+          city: u.city,
+          onboardingStep: u.onboardingStep,
+          isVerified: u.isVerified,
+          createdAt: u.createdAt,
+          updatedAt: now,
+          petName: u.pet?.name,
+          parentName: u.parent?.name,
+        })),
+      deleted: state.deletedAccounts ?? [],
+    };
+  },
+
   async adminDeletedUsers(): Promise<DeletedAccountRow[]> {
     const state = load();
     ensureAdmin(state);
