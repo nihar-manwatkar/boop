@@ -7,6 +7,14 @@ import {
   pct,
 } from './adminHealth';
 import { demoApi } from './demoStore';
+import {
+  loginAdminDirectory,
+  mergeAdminUsers,
+  mergeDeletedUsers,
+  readAdminDirectory,
+  syncAdminDirectory,
+  updateAdminDirectory,
+} from './adminDirectory';
 import { isDemoMode } from './config';
 import { supabase } from './supabase';
 import { friendlyPhotoError, optimizeImageForWeb } from './imageOptimize';
@@ -920,6 +928,75 @@ const supabaseApi = {
   },
 };
 
-export const api = isDemoMode ? demoApi : supabaseApi;
+const demoAdminApi = {
+  ...demoApi,
+  async loginAdmin(phone: string, password: string) {
+    const profile = await demoApi.loginAdmin(phone, password);
+    try {
+      await loginAdminDirectory(phone, password);
+    } catch (error) {
+      console.error('Could not open the shared admin directory', error);
+    }
+    await syncAdminDirectory();
+    return profile;
+  },
+  async verifyOtp(phone: string, code: string) {
+    const profile = await demoApi.verifyOtp(phone, code);
+    await syncAdminDirectory();
+    return profile;
+  },
+  async savePet(data: Parameters<typeof demoApi.savePet>[0]) {
+    const profile = await demoApi.savePet(data);
+    await syncAdminDirectory();
+    return profile;
+  },
+  async saveParent(data: Parameters<typeof demoApi.saveParent>[0]) {
+    const profile = await demoApi.saveParent(data);
+    await syncAdminDirectory();
+    return profile;
+  },
+  async savePrefs(data: Parameters<typeof demoApi.savePrefs>[0]) {
+    const profile = await demoApi.savePrefs(data);
+    await syncAdminDirectory();
+    return profile;
+  },
+  async deleteAccount(reason: string, details?: string) {
+    await demoApi.deleteAccount(reason, details);
+    await syncAdminDirectory();
+  },
+  async getCurrentUser() {
+    const profile = await demoApi.getCurrentUser();
+    if (profile) await syncAdminDirectory();
+    return profile;
+  },
+  async adminUsers(query = '') {
+    await syncAdminDirectory();
+    const local = await demoApi.adminUsers(query);
+    const remote = await readAdminDirectory();
+    if (!remote) return local;
+    return mergeAdminUsers(local, remote.accounts, query);
+  },
+  async adminDeletedUsers() {
+    await syncAdminDirectory();
+    const local = await demoApi.adminDeletedUsers();
+    const remote = await readAdminDirectory();
+    if (!remote) return local;
+    return mergeDeletedUsers(local, remote.deleted);
+  },
+  async adminUpdateUser(
+    userId: string,
+    patch: Partial<{ status: UserStatus; role: UserRole; isVerified: boolean }>,
+  ) {
+    const local = await demoApi.adminUsers();
+    const match = local.find((row) => row.id === userId);
+    if (match) await demoApi.adminUpdateUser(userId, patch);
+    const remote = match ? null : await readAdminDirectory();
+    const phone = match?.phone ?? remote?.accounts.find((row) => row.id === userId)?.phone;
+    await updateAdminDirectory(phone, patch);
+    if (match) await syncAdminDirectory();
+  },
+};
+
+export const api = isDemoMode ? demoAdminApi : supabaseApi;
 
 export { isDemoMode };
