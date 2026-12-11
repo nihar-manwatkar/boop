@@ -14,6 +14,7 @@ import { storageRef } from './photoStore';
 import type {
   AdminStats,
   AdminUserRow,
+  DeletedAccountRow,
   AppNotification,
   ChatMessage,
   DogProfile,
@@ -165,6 +166,40 @@ const supabaseApi = {
   async logout() {
     if (!supabase) return;
     await supabase.auth.signOut();
+  },
+
+  async deleteAccount(reason: string, details?: string) {
+    if (!supabase) throw new Error('Supabase not configured');
+    const trimmed = reason.trim();
+    if (!trimmed) throw new Error('Choose a reason to delete your profile');
+    const { error } = await supabase.rpc('delete_own_account', {
+      p_reason: trimmed,
+      p_details: details?.trim() || null,
+    });
+    if (error) throw error;
+    await this.track('account_deleted', { reason: trimmed });
+    await supabase.auth.signOut();
+  },
+
+  async adminDeletedUsers(): Promise<DeletedAccountRow[]> {
+    if (!supabase) return [];
+    const { data, error } = await supabase
+      .from('deleted_accounts')
+      .select('*')
+      .order('deleted_at', { ascending: false })
+      .limit(200);
+    if (error) throw error;
+    return ((data as Record<string, unknown>[]) ?? []).map((row) => ({
+      id: String(row.id),
+      userId: String(row.user_id),
+      phone: (row.phone as string | null) ?? null,
+      email: (row.email as string | null) ?? null,
+      parentName: (row.parent_name as string | null) ?? null,
+      petName: (row.pet_name as string | null) ?? null,
+      reason: String(row.reason),
+      details: (row.details as string | null) ?? null,
+      deletedAt: String(row.deleted_at),
+    }));
   },
 
   async savePet(data: {

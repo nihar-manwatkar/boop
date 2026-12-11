@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, Shield } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -5,15 +6,53 @@ import BottomNav from '../components/BottomNav';
 import { PURPOSE_LABELS } from '../data/purposes';
 import PhotoImg from '../components/PhotoImg';
 import { trainingLabel } from '../data/training';
+import { DELETE_REASONS } from '../data/deleteReasons';
 
 export default function Profile() {
   const navigate = useNavigate();
-  const { user, logout, notifications, markNotificationsRead, track } = useApp();
+  const { user, logout, deleteAccount, notifications, markNotificationsRead, track } = useApp();
+  const [showDelete, setShowDelete] = useState(false);
+  const [reason, setReason] = useState('');
+  const [details, setDetails] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const dog = user.dog;
   const owner = user.owner;
   const unread = notifications.filter((n) => !n.readAt).length;
   const trained = trainingLabel(dog.trainingLevel);
+
+  const closeDelete = () => {
+    if (deleting) return;
+    setShowDelete(false);
+    setReason('');
+    setDetails('');
+    setConfirming(false);
+    setDeleteError(null);
+  };
+
+  const submitDelete = async () => {
+    if (!reason) {
+      setDeleteError('Choose a reason to continue');
+      return;
+    }
+    if (!confirming) {
+      setConfirming(true);
+      setDeleteError(null);
+      return;
+    }
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      void track('account_delete_confirm', { reason });
+      await deleteAccount(reason, reason === 'Other' ? details : undefined);
+      navigate('/login', { replace: true });
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : 'Could not delete your profile');
+      setDeleting(false);
+    }
+  };
 
   return (
     <div className="app-shell">
@@ -85,7 +124,7 @@ export default function Profile() {
 
         <button
           className="btn btn-ghost"
-          style={{ width: '100%', marginBottom: 40, color: 'var(--pass)' }}
+          style={{ width: '100%', marginBottom: 12 }}
           onClick={async () => {
             await logout();
             navigate('/login');
@@ -93,8 +132,70 @@ export default function Profile() {
         >
           Log Out
         </button>
+
+        <button
+          className="btn btn-ghost"
+          style={{ width: '100%', marginBottom: 40, color: 'var(--pass)' }}
+          onClick={() => {
+            void track('account_delete_open');
+            setShowDelete(true);
+          }}
+        >
+          Delete profile
+        </button>
       </div>
       <BottomNav />
+
+      {showDelete && (
+        <div className="delete-overlay" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+          <div className="delete-sheet">
+            <h2 id="delete-title">{confirming ? 'Delete this profile?' : 'Why are you leaving?'}</h2>
+            <p className="delete-copy">
+              {confirming
+                ? 'Your account will be deleted. If you come back later, you will set up your profile again.'
+                : 'Pick one reason. This helps us make Boop better.'}
+            </p>
+            {deleteError && <div className="error-banner">{deleteError}</div>}
+
+            {!confirming && (
+              <div className="delete-reasons">
+                {DELETE_REASONS.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    className={`delete-reason ${reason === item ? 'active' : ''}`}
+                    onClick={() => setReason(item)}
+                  >
+                    {item}
+                  </button>
+                ))}
+                {reason === 'Other' && (
+                  <textarea
+                    className="form-input"
+                    rows={3}
+                    value={details}
+                    onChange={(e) => setDetails(e.target.value)}
+                    placeholder="Tell us a little more (optional)"
+                  />
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ width: '100%', marginTop: 12, background: confirming ? 'var(--pass)' : undefined }}
+              disabled={deleting || (!confirming && !reason)}
+              onClick={() => void submitDelete()}
+            >
+              {deleting ? 'Deleting…' : confirming ? 'Yes, delete my profile' : 'Continue'}
+            </button>
+            <button type="button" className="btn btn-ghost" style={{ width: '100%', marginTop: 8 }} onClick={closeDelete} disabled={deleting}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
