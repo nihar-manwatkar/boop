@@ -7,6 +7,9 @@ import SplashWordmark from '../components/SplashWordmark';
 const INTRO_MS = 2495;
 const HOLD_AFTER_AUDIO_MS = 400;
 
+/** Keep audio from restarting when React Strict Mode double-mounts in dev. */
+let splashAudioStarted = false;
+
 export default function Splash() {
   const navigate = useNavigate();
   const { ready, isLoggedIn, user, track } = useApp();
@@ -40,25 +43,27 @@ export default function Splash() {
     const audio = audioRef.current;
     if (!audio) return;
 
-    audio.currentTime = 0;
-    audio.volume = 1;
-
-    void audio
-      .play()
-      .then(() => {
-        void stateRef.current.track('splash_audio_played');
-      })
-      .catch(() => {
-        setAudioBlocked(true);
-        void stateRef.current.track('splash_audio_blocked');
-      });
+    if (!splashAudioStarted) {
+      splashAudioStarted = true;
+      audio.currentTime = 0;
+      audio.volume = 1;
+      void audio
+        .play()
+        .then(() => {
+          void stateRef.current.track('splash_audio_played');
+        })
+        .catch(() => {
+          splashAudioStarted = false;
+          setAudioBlocked(true);
+          void stateRef.current.track('splash_audio_blocked');
+        });
+    }
 
     const timer = window.setTimeout(finish, INTRO_MS + HOLD_AFTER_AUDIO_MS);
 
     return () => {
       window.clearTimeout(timer);
-      audio.pause();
-      audio.currentTime = 0;
+      // Do not pause/reset audio here — Strict Mode cleanup would cut the intro mid-play.
     };
   }, [ready]);
 
@@ -66,6 +71,7 @@ export default function Splash() {
     const audio = audioRef.current;
     if (audioBlocked && audio) {
       void audio.play().then(() => {
+        splashAudioStarted = true;
         setAudioBlocked(false);
         void track('splash_audio_played');
       });
@@ -75,17 +81,11 @@ export default function Splash() {
   };
 
   return (
-    <div className="splash-page" onClick={go}>
+    <div className="splash-page" onClick={go} role="main" aria-label="boop">
       <audio ref={audioRef} src="/audio/boop-intro.mp3" preload="auto" playsInline />
 
-      <motion.div
-        className="splash-mark"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.3 }}
-      >
+      <div className="splash-mark">
         <SplashWordmark />
-        <h1>boop</h1>
         <motion.p
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
@@ -93,7 +93,7 @@ export default function Splash() {
         >
           Play dates for pups in Mumbai
         </motion.p>
-      </motion.div>
+      </div>
 
       <motion.p
         className="splash-hint"
