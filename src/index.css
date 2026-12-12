@@ -60,7 +60,7 @@
   --radius-sm: 20px;
   --radius-lg: 48px;
 
-  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  font-family: 'Rethink Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   line-height: 1.5;
   color: var(--text);
   background: var(--gradient-top);
