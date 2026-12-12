@@ -5,8 +5,7 @@ import { useApp } from '../context/AppContext';
 import SplashWordmark from '../components/SplashWordmark';
 
 const INTRO_MS = 2495;
-const HOLD_AFTER_AUDIO_MS = 450;
-const MINT = '#C6EFEF';
+const HOLD_AFTER_AUDIO_MS = 400;
 
 export default function Splash() {
   const navigate = useNavigate();
@@ -38,9 +37,11 @@ export default function Splash() {
   useEffect(() => {
     if (!ready) return;
 
-    const audio = new Audio('/audio/boop-intro.mp3');
-    audio.preload = 'auto';
-    audioRef.current = audio;
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    audio.currentTime = 0;
+    audio.volume = 1;
 
     void audio
       .play()
@@ -57,7 +58,7 @@ export default function Splash() {
     return () => {
       window.clearTimeout(timer);
       audio.pause();
-      audioRef.current = null;
+      audio.currentTime = 0;
     };
   }, [ready]);
 
@@ -74,58 +75,21 @@ export default function Splash() {
   };
 
   return (
-    <motion.div
-      className="splash-page"
-      onClick={go}
-      initial={{ backgroundColor: '#F3C969' }}
-      animate={{
-        backgroundColor: ['#F3C969', '#BF3F17', '#1F5673', '#BF3F17', MINT],
-      }}
-      transition={{
-        duration: 2.2,
-        times: [0, 0.18, 0.4, 0.62, 1],
-        ease: 'easeInOut',
-      }}
-    >
-      <div className="splash-color-bursts" aria-hidden>
-        <motion.span
-          className="splash-burst splash-burst-gold"
-          initial={{ scale: 0, opacity: 0.9 }}
-          animate={{ scale: [0, 1.4, 1.8], opacity: [0.85, 0.35, 0] }}
-          transition={{ duration: 1.1, delay: 0.05, ease: 'easeOut' }}
-        />
-        <motion.span
-          className="splash-burst splash-burst-navy"
-          initial={{ scale: 0, opacity: 0.85 }}
-          animate={{ scale: [0, 1.2, 1.7], opacity: [0.8, 0.3, 0] }}
-          transition={{ duration: 1.15, delay: 0.28, ease: 'easeOut' }}
-        />
-        <motion.span
-          className="splash-burst splash-burst-orange"
-          initial={{ scale: 0, opacity: 0.9 }}
-          animate={{ scale: [0, 1.35, 1.9], opacity: [0.9, 0.4, 0] }}
-          transition={{ duration: 1.2, delay: 0.55, ease: 'easeOut' }}
-        />
-        <motion.span
-          className="splash-burst splash-burst-mint"
-          initial={{ scale: 0.4, opacity: 0 }}
-          animate={{ scale: [0.4, 1.6, 2.4], opacity: [0, 0.55, 0.15] }}
-          transition={{ duration: 1.4, delay: 1.15, ease: 'easeOut' }}
-        />
-      </div>
+    <div className="splash-page" onClick={go}>
+      <audio ref={audioRef} src="/audio/boop-intro.mp3" preload="auto" playsInline />
 
       <motion.div
         className="splash-mark"
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.45, ease: 'easeOut' }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.3 }}
       >
         <SplashWordmark />
         <h1>boop</h1>
         <motion.p
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 1.35, duration: 0.45 }}
+          transition={{ delay: 0.85, duration: 0.4 }}
         >
           Play dates for pups in Mumbai
         </motion.p>
@@ -135,10 +99,10 @@ export default function Splash() {
         className="splash-hint"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
-        transition={{ delay: audioBlocked ? 0.2 : 1.6, duration: 0.4 }}
+        transition={{ delay: audioBlocked ? 0.15 : 1.4, duration: 0.35 }}
       >
         {audioBlocked ? 'Tap to play sound' : 'Tap to continue'}
       </motion.p>
-    </motion.div>
+    </div>
   );
 }

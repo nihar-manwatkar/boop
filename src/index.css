@@ -334,64 +334,17 @@ textarea.form-input {
   background: var(--bg-white);
 }
 
-/* Splash — colorful intro, settles to mint */
+/* Splash — calm mint, single logo scale-in */
 .splash-page {
   height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: #f3c969;
+  background: var(--bg);
   position: relative;
   overflow: hidden;
   cursor: pointer;
-}
-
-.splash-color-bursts {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.splash-burst {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(8px);
-}
-
-.splash-burst-gold {
-  width: min(70vw, 320px);
-  height: min(70vw, 320px);
-  left: 8%;
-  top: 18%;
-  background: radial-gradient(circle, rgba(243, 201, 105, 0.95) 0%, transparent 70%);
-}
-
-.splash-burst-navy {
-  width: min(65vw, 300px);
-  height: min(65vw, 300px);
-  right: 4%;
-  top: 28%;
-  background: radial-gradient(circle, rgba(31, 86, 115, 0.9) 0%, transparent 70%);
-}
-
-.splash-burst-orange {
-  width: min(80vw, 360px);
-  height: min(80vw, 360px);
-  left: 50%;
-  top: 42%;
-  translate: -50% -50%;
-  background: radial-gradient(circle, rgba(191, 63, 23, 0.95) 0%, transparent 72%);
-}
-
-.splash-burst-mint {
-  width: min(120vw, 560px);
-  height: min(120vw, 560px);
-  left: 50%;
-  top: 48%;
-  translate: -50% -50%;
-  background: radial-gradient(circle, rgba(198, 239, 239, 0.95) 0%, transparent 68%);
 }
 
 .splash-mark {
@@ -411,10 +364,11 @@ textarea.form-input {
 
 .splash-bounce-logo {
   display: block;
-  width: min(300px, 78vw);
+  width: min(280px, 72vw);
   height: auto;
   margin: 0 auto 18px;
-  overflow: visible;
+  user-select: none;
+  pointer-events: none;
 }
 
 .discover-brand {
