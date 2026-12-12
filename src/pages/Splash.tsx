@@ -3,26 +3,44 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useApp } from '../context/AppContext';
 import SplashWordmark from '../components/SplashWordmark';
+import introUrl from '../assets/boop-intro.mp3';
 
 const INTRO_MS = 2495;
 const HOLD_AFTER_AUDIO_MS = 400;
 
-/** Keep audio from restarting when React Strict Mode double-mounts in dev. */
-let splashAudioStarted = false;
+/** Persists across React Strict Mode remounts so sound isn't killed mid-play. */
+let sharedIntro: HTMLAudioElement | null = null;
+
+function getSharedIntro() {
+  if (!sharedIntro) {
+    sharedIntro = new Audio(introUrl);
+    sharedIntro.preload = 'auto';
+    sharedIntro.volume = 1;
+  }
+  return sharedIntro;
+}
 
 export default function Splash() {
   const navigate = useNavigate();
   const { ready, isLoggedIn, user, track } = useApp();
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const navigated = useRef(false);
-  const [audioBlocked, setAudioBlocked] = useState(false);
+  const finishTimer = useRef<number | null>(null);
+  const [needsTapForSound, setNeedsTapForSound] = useState(false);
 
   const stateRef = useRef({ isLoggedIn, user, track, navigate });
   stateRef.current = { isLoggedIn, user, track, navigate };
 
+  const clearFinishTimer = () => {
+    if (finishTimer.current != null) {
+      window.clearTimeout(finishTimer.current);
+      finishTimer.current = null;
+    }
+  };
+
   const finish = () => {
     if (navigated.current) return;
     navigated.current = true;
+    clearFinishTimer();
     const { isLoggedIn: loggedIn, user: profile, track: trackEvent, navigate: goTo } = stateRef.current;
     void trackEvent('splash_continue');
     if (loggedIn) {
@@ -37,43 +55,47 @@ export default function Splash() {
     }
   };
 
+  const scheduleFinish = () => {
+    clearFinishTimer();
+    finishTimer.current = window.setTimeout(finish, INTRO_MS + HOLD_AFTER_AUDIO_MS);
+  };
+
+  const playIntro = async () => {
+    const audio = getSharedIntro();
+    audio.volume = 1;
+    audio.muted = false;
+    try {
+      if (audio.ended || audio.currentTime > 0.05) {
+        audio.currentTime = 0;
+      }
+      await audio.play();
+      setNeedsTapForSound(false);
+      void stateRef.current.track('splash_audio_played');
+      return true;
+    } catch {
+      setNeedsTapForSound(true);
+      void stateRef.current.track('splash_audio_blocked');
+      return false;
+    }
+  };
+
   useEffect(() => {
     if (!ready) return;
 
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    if (!splashAudioStarted) {
-      splashAudioStarted = true;
-      audio.currentTime = 0;
-      audio.volume = 1;
-      void audio
-        .play()
-        .then(() => {
-          void stateRef.current.track('splash_audio_played');
-        })
-        .catch(() => {
-          splashAudioStarted = false;
-          setAudioBlocked(true);
-          void stateRef.current.track('splash_audio_blocked');
-        });
-    }
-
-    const timer = window.setTimeout(finish, INTRO_MS + HOLD_AFTER_AUDIO_MS);
+    void playIntro().then((started) => {
+      if (started) scheduleFinish();
+      // If blocked, wait for tap — don't auto-advance silently without sound.
+    });
 
     return () => {
-      window.clearTimeout(timer);
-      // Do not pause/reset audio here — Strict Mode cleanup would cut the intro mid-play.
+      clearFinishTimer();
     };
   }, [ready]);
 
   const go = () => {
-    const audio = audioRef.current;
-    if (audioBlocked && audio) {
-      void audio.play().then(() => {
-        splashAudioStarted = true;
-        setAudioBlocked(false);
-        void track('splash_audio_played');
+    if (needsTapForSound) {
+      void playIntro().then((started) => {
+        if (started) scheduleFinish();
       });
       return;
     }
@@ -82,8 +104,6 @@ export default function Splash() {
 
   return (
     <div className="splash-page" onClick={go} role="main" aria-label="boop">
-      <audio ref={audioRef} src="/audio/boop-intro.mp3" preload="auto" playsInline />
-
       <div className="splash-mark">
         <SplashWordmark />
         <motion.p
@@ -99,9 +119,9 @@ export default function Splash() {
         className="splash-hint"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
-        transition={{ delay: audioBlocked ? 0.15 : 1.4, duration: 0.35 }}
+        transition={{ delay: needsTapForSound ? 0.1 : 1.4, duration: 0.35 }}
       >
-        {audioBlocked ? 'Tap to play sound' : 'Tap to continue'}
+        {needsTapForSound ? 'Tap to play sound' : 'Tap to continue'}
       </motion.p>
     </div>
   );
