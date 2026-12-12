@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useApp } from '../context/AppContext';
@@ -15,9 +15,32 @@ function getSharedIntro() {
   if (!sharedIntro) {
     sharedIntro = new Audio(introUrl);
     sharedIntro.preload = 'auto';
+    sharedIntro.setAttribute('playsinline', 'true');
     sharedIntro.volume = 1;
+    sharedIntro.muted = false;
   }
   return sharedIntro;
+}
+
+function playIntro(track?: (event: string) => void | Promise<void>) {
+  const audio = getSharedIntro();
+  audio.volume = 1;
+  audio.muted = false;
+
+  if (!audio.paused && !audio.ended) return;
+
+  if (audio.ended || audio.currentTime > 0.05) {
+    audio.currentTime = 0;
+  }
+
+  void audio
+    .play()
+    .then(() => {
+      void track?.('splash_audio_played');
+    })
+    .catch(() => {
+      void track?.('splash_audio_blocked');
+    });
 }
 
 export default function Splash() {
@@ -25,7 +48,7 @@ export default function Splash() {
   const { ready, isLoggedIn, user, track } = useApp();
   const navigated = useRef(false);
   const finishTimer = useRef<number | null>(null);
-  const [needsTapForSound, setNeedsTapForSound] = useState(false);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
 
   const stateRef = useRef({ isLoggedIn, user, track, navigate });
   stateRef.current = { isLoggedIn, user, track, navigate };
@@ -55,37 +78,25 @@ export default function Splash() {
     }
   };
 
-  const scheduleFinish = () => {
-    clearFinishTimer();
-    finishTimer.current = window.setTimeout(finish, INTRO_MS + HOLD_AFTER_AUDIO_MS);
-  };
-
-  const playIntro = async () => {
-    const audio = getSharedIntro();
-    audio.volume = 1;
-    audio.muted = false;
-    try {
-      if (audio.ended || audio.currentTime > 0.05) {
-        audio.currentTime = 0;
-      }
-      await audio.play();
-      setNeedsTapForSound(false);
-      void stateRef.current.track('splash_audio_played');
-      return true;
-    } catch {
-      setNeedsTapForSound(true);
-      void stateRef.current.track('splash_audio_blocked');
-      return false;
+  // Start audio as soon as splash mounts — no "tap to play sound" UI.
+  useLayoutEffect(() => {
+    playIntro((event) => stateRef.current.track(event));
+    const el = audioElRef.current;
+    if (el) {
+      el.volume = 1;
+      el.muted = false;
+      void el.play().catch(() => {
+        /* shared Audio is primary */
+      });
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (!ready) return;
 
-    void playIntro().then((started) => {
-      if (started) scheduleFinish();
-      // If blocked, wait for tap — don't auto-advance silently without sound.
-    });
+    playIntro((event) => stateRef.current.track(event));
+    clearFinishTimer();
+    finishTimer.current = window.setTimeout(finish, INTRO_MS + HOLD_AFTER_AUDIO_MS);
 
     return () => {
       clearFinishTimer();
@@ -93,17 +104,22 @@ export default function Splash() {
   }, [ready]);
 
   const go = () => {
-    if (needsTapForSound) {
-      void playIntro().then((started) => {
-        if (started) scheduleFinish();
-      });
-      return;
-    }
+    // A continue-tap can still unlock browsers that blocked autoplay, without a prompt.
+    playIntro((event) => stateRef.current.track(event));
     finish();
   };
 
   return (
     <div className="splash-page" onClick={go} role="main" aria-label="boop">
+      <audio
+        ref={audioElRef}
+        src={introUrl}
+        preload="auto"
+        autoPlay
+        playsInline
+        style={{ display: 'none' }}
+      />
+
       <div className="splash-mark">
         <SplashWordmark />
         <motion.p
@@ -119,9 +135,9 @@ export default function Splash() {
         className="splash-hint"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
-        transition={{ delay: needsTapForSound ? 0.1 : 1.4, duration: 0.35 }}
+        transition={{ delay: 1.4, duration: 0.35 }}
       >
-        {needsTapForSound ? 'Tap to play sound' : 'Tap to continue'}
+        Tap to continue
       </motion.p>
     </div>
   );
