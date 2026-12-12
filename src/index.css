@@ -173,7 +173,7 @@ a {
   background: var(--orange);
   color: #fff;
   box-shadow: 0 8px 20px rgba(191, 63, 23, 0.22);
-  letter-spacing: -0.02em;
+  letter-spacing: 0;
 }
 
 .btn-primary:hover {
@@ -300,7 +300,7 @@ textarea.form-input {
   font-size: 28px;
   font-weight: 800;
   color: var(--navy);
-  letter-spacing: -0.04em;
+  letter-spacing: -0.01em;
   background: none;
   -webkit-background-clip: unset;
   -webkit-text-fill-color: var(--navy);
@@ -410,7 +410,7 @@ textarea.form-input {
   font-size: 32px;
   font-weight: 800;
   color: var(--ink);
-  letter-spacing: -0.045em;
+  letter-spacing: -0.01em;
 }
 
 .setup-header p {
@@ -484,7 +484,7 @@ textarea.form-input {
   font-size: 32px;
   font-weight: 800;
   color: var(--ink);
-  letter-spacing: -0.05em;
+  letter-spacing: -0.01em;
   background: none;
   -webkit-background-clip: unset;
   -webkit-text-fill-color: var(--ink);
@@ -591,7 +591,7 @@ textarea.form-input {
   font-size: 46px;
   font-weight: 800;
   color: #fff;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.01em;
   line-height: 0.95;
   margin-top: 0;
 }
@@ -600,7 +600,7 @@ textarea.form-input {
   font-size: 22px;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.92);
-  letter-spacing: -0.02em;
+  letter-spacing: 0;
 }
 
 .swipe-card-location {
@@ -779,7 +779,7 @@ textarea.form-input {
 .dog-profile-name h2 {
   font-size: 40px;
   font-weight: 800;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.01em;
   color: var(--ink);
   line-height: 1;
 }
@@ -928,7 +928,7 @@ textarea.form-input {
   background-clip: unset;
   text-align: center;
   margin-bottom: 10px;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.01em;
 }
 
 .match-content p {
@@ -1097,7 +1097,7 @@ textarea.form-input {
   font-size: 34px;
   font-weight: 800;
   color: var(--ink);
-  letter-spacing: -0.045em;
+  letter-spacing: -0.01em;
   margin-bottom: 0;
 }
 
@@ -1743,7 +1743,7 @@ textarea.form-input {
   margin-bottom: 8px;
   font-size: 28px;
   font-weight: 800;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.01em;
 }
 
 .safety-copy {
