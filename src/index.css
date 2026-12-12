@@ -360,6 +360,28 @@ textarea.form-input {
   object-fit: contain;
 }
 
+.splash-bounce-logo {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 72px;
+  max-width: min(300px, 78vw);
+  margin: 0 auto 18px;
+}
+
+.splash-bounce-letter {
+  display: block;
+  height: 100%;
+  width: auto;
+  user-select: none;
+  pointer-events: none;
+  margin-left: -10px;
+}
+
+.splash-bounce-letter:first-child {
+  margin-left: 0;
+}
+
 .discover-brand {
   display: flex;
   align-items: center;

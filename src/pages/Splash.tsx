@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useApp } from '../context/AppContext';
-import BoopLogo from '../components/BoopLogo';
+import SplashWordmark from '../components/SplashWordmark';
 
 export default function Splash() {
   const navigate = useNavigate();
@@ -22,7 +22,7 @@ export default function Splash() {
       } else {
         navigate('/login');
       }
-    }, 2400);
+    }, 3200);
     return () => clearTimeout(timer);
   }, [navigate, ready, isLoggedIn, user, track]);
 
@@ -41,7 +41,7 @@ export default function Splash() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.7, ease: 'easeOut' }}
       >
-        <BoopLogo size={64} className="splash-logo" />
+        <SplashWordmark />
         <h1>boop</h1>
         <p>Play dates for pups in Mumbai</p>
       </motion.div>
