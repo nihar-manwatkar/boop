@@ -29,7 +29,7 @@ export default function AdminLogin() {
     <div className="admin-login-page">
       <form className="admin-login-card" onSubmit={handleSubmit}>
         <div className="admin-login-brand">
-          <BoopLogo size={48} color="var(--forest)" />
+          <BoopLogo size={48} variant="mark" />
           <h1>BOOP Admin</h1>
           <p>Sign in to manage users and reports</p>
         </div>

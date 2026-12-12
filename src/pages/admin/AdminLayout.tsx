@@ -27,7 +27,7 @@ export default function AdminLayout() {
     <div className="admin-shell">
       <aside className="admin-sidebar">
         <div className="admin-brand">
-          <BoopLogo size={22} color="#FFBA00" /> BOOP Admin
+          <BoopLogo size={22} variant="mark" color="#BF3F17" /> BOOP Admin
         </div>
         <nav>
           {tabs.map((t) => {

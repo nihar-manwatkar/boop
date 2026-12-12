@@ -8,6 +8,7 @@ import DogProfileSheet from '../components/DogProfileSheet';
 import MatchModal from '../components/MatchModal';
 import FilterModal from '../components/FilterModal';
 import BottomNav from '../components/BottomNav';
+import BoopLogo from '../components/BoopLogo';
 import PhotoImg from '../components/PhotoImg';
 import type { DogProfile, SwipeAction } from '../types';
 
@@ -83,7 +84,7 @@ export default function Discover() {
     <div className="app-shell">
       <div className="page-full">
         <div className="discover-header">
-          <h2>Boop</h2>
+          <BoopLogo size={34} className="discover-brand-logo" />
           <div className="discover-header-actions">
             <button
               className="header-icon-btn"

@@ -1,21 +1,26 @@
 :root {
-  /* Airy sky — pale wash, near-black type, one blue accent */
-  --ink: #16181d;
-  --sky: #4eb6e8;
-  --sky-deep: #3aa6db;
-  --sky-soft: rgba(78, 182, 232, 0.22);
-  --slate: var(--ink);
-  --teal: var(--sky);
-  --teal-hover: var(--sky-deep);
+  /* Brand palette — mint wash, navy type, burnt-orange accent, soft gold */
+  --mint: #c5efef;
+  --navy: #1f5673;
+  --orange: #bf3f17;
+  --orange-deep: #a33412;
+  --gold: #f3c969;
+  --ink: var(--navy);
+  --sky: var(--orange);
+  --sky-deep: var(--orange-deep);
+  --sky-soft: rgba(191, 63, 23, 0.16);
+  --slate: var(--navy);
+  --teal: var(--orange);
+  --teal-hover: var(--orange-deep);
   --pill-bg: rgba(255, 255, 255, 0.72);
-  --gradient-top: #c9eef8;
-  --gradient-bottom: #f7fdff;
+  --gradient-top: #c5efef;
+  --gradient-bottom: #f4fbfb;
 
   /* Legacy aliases (admin / scattered refs) */
   --forest: var(--slate);
   --sage: var(--teal);
   --sage-hover: var(--teal-hover);
-  --mustard: var(--teal);
+  --mustard: var(--gold);
 
   /* Surfaces */
   --bg: linear-gradient(180deg, var(--gradient-top) 0%, var(--gradient-bottom) 55%);
@@ -26,30 +31,30 @@
   --bg-dark: var(--slate);
 
   /* Text */
-  --text: #16181d;
-  --text-secondary: #5c6770;
-  --text-muted: #8b959e;
+  --text: #1a3344;
+  --text-secondary: #4d6a7a;
+  --text-muted: #7a93a1;
   --text-inverse: #ffffff;
-  --text-on-dark: #e8f0f5;
-  --text-on-dark-muted: #a8b8c8;
+  --text-on-dark: #e8f4f4;
+  --text-on-dark-muted: #a8c0cc;
 
   /* Accents */
-  --accent: var(--sky);
-  --accent-hover: var(--sky-deep);
+  --accent: var(--orange);
+  --accent-hover: var(--orange-deep);
   --accent-soft: var(--sky-soft);
 
   /* Semantic */
-  --pass: #e07a6a;
-  --like: var(--teal);
-  --super: #f0a030;
-  --link: var(--teal);
+  --pass: #d9786a;
+  --like: var(--orange);
+  --super: var(--gold);
+  --link: var(--orange);
 
   /* Borders & shadows */
-  --border: rgba(28, 42, 58, 0.1);
-  --border-light: rgba(28, 42, 58, 0.06);
-  --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.04);
-  --shadow: 0 12px 40px rgba(0, 0, 0, 0.06);
-  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.08);
+  --border: rgba(31, 86, 115, 0.12);
+  --border-light: rgba(31, 86, 115, 0.07);
+  --shadow-sm: 0 4px 16px rgba(31, 86, 115, 0.05);
+  --shadow: 0 12px 40px rgba(31, 86, 115, 0.08);
+  --shadow-lg: 0 16px 48px rgba(31, 86, 115, 0.1);
 
   --radius: 32px;
   --radius-sm: 20px;
@@ -165,14 +170,14 @@ a {
 .btn:active { transform: scale(0.97); }
 
 .btn-primary {
-  background: var(--ink);
+  background: var(--orange);
   color: #fff;
-  box-shadow: none;
+  box-shadow: 0 8px 20px rgba(191, 63, 23, 0.22);
   letter-spacing: -0.02em;
 }
 
 .btn-primary:hover {
-  background: #000;
+  background: var(--orange-deep);
 }
 
 .btn-secondary {
@@ -226,7 +231,7 @@ a {
 .btn-like {
   color: var(--sky);
 }
-.btn-like:hover { box-shadow: 0 10px 26px rgba(78, 182, 232, 0.28); }
+.btn-like:hover { box-shadow: 0 10px 26px rgba(191, 63, 23, 0.28); }
 
 /* Form */
 .form-group {
@@ -256,7 +261,7 @@ a {
 }
 
 .form-input:focus {
-  box-shadow: 0 0 0 3px rgba(122, 192, 201, 0.25);
+  box-shadow: 0 0 0 3px rgba(191, 63, 23, 0.22);
 }
 
 .form-input::placeholder {
@@ -284,17 +289,21 @@ textarea.form-input {
 
 .auth-logo-mark {
   display: block;
-  margin: 0 auto 12px;
+  margin: 0 auto 14px;
+  width: auto;
+  height: 52px;
+  max-width: min(240px, 70vw);
+  object-fit: contain;
 }
 
 .auth-logo h1 {
-  font-size: 40px;
+  font-size: 28px;
   font-weight: 800;
-  color: var(--ink);
-  letter-spacing: -0.05em;
+  color: var(--navy);
+  letter-spacing: -0.04em;
   background: none;
   -webkit-background-clip: unset;
-  -webkit-text-fill-color: var(--slate);
+  -webkit-text-fill-color: var(--navy);
   background-clip: unset;
 }
 
@@ -344,7 +353,11 @@ textarea.form-input {
 
 .splash-logo {
   display: block;
-  margin: 0 auto 14px;
+  margin: 0 auto 18px;
+  width: auto;
+  height: 64px;
+  max-width: min(280px, 72vw);
+  object-fit: contain;
 }
 
 .discover-brand {
@@ -357,12 +370,16 @@ textarea.form-input {
   margin: 0;
 }
 
+.discover-brand-logo {
+  display: block;
+  height: 34px;
+  width: auto;
+  max-width: 140px;
+  object-fit: contain;
+}
+
 .splash-mark h1 {
-  font-size: 44px;
-  font-weight: 800;
-  letter-spacing: -0.05em;
-  color: var(--ink);
-  margin: 0;
+  display: none;
 }
 
 .splash-mark p {
@@ -721,7 +738,7 @@ textarea.form-input {
   border: none;
   border-radius: 28px;
   overflow: hidden;
-  background: #d7eef6;
+  background: #d8f2f2;
 }
 
 .dog-profile-photo img {
@@ -994,7 +1011,7 @@ textarea.form-input {
   transform: scale(0.96);
 }
 
-/* Bottom nav — quiet icons on the sky */
+/* Bottom nav — quiet icons on the mint wash */
 .bottom-nav-wrap {
   flex-shrink: 0;
   padding: 6px 36px calc(12px + env(safe-area-inset-bottom));
@@ -1170,7 +1187,7 @@ textarea.form-input {
 }
 
 .match-item:hover {
-  background: #f4fbfd;
+  background: #eaf7f7;
 }
 
 .match-item img {
@@ -1261,10 +1278,10 @@ textarea.form-input {
 
 .chat-bubble.me {
   align-self: flex-end;
-  background: var(--teal);
+  background: linear-gradient(145deg, #d85a2e 0%, var(--orange) 55%, var(--orange-deep) 100%);
   color: var(--text-inverse);
   border-bottom-right-radius: 4px;
-  box-shadow: 0 4px 16px rgba(122, 192, 201, 0.3);
+  box-shadow: 0 4px 16px rgba(191, 63, 23, 0.28);
 }
 
 .chat-bubble.them {
@@ -1296,7 +1313,7 @@ textarea.form-input {
 }
 
 .chat-input-bar input:focus {
-  box-shadow: 0 0 0 3px rgba(122, 192, 201, 0.2);
+  box-shadow: 0 0 0 3px rgba(191, 63, 23, 0.18);
 }
 
 .chat-quick-replies {
@@ -1503,7 +1520,7 @@ textarea.form-input {
 
 .setup-progress-bar {
   height: 6px;
-  background: linear-gradient(90deg, var(--teal), #a8dce3);
+  background: linear-gradient(90deg, var(--orange), var(--gold));
   border-radius: 99px;
   transition: width 0.3s ease;
 }
@@ -1777,9 +1794,9 @@ textarea.form-input {
   justify-content: center;
   padding: 24px;
   background:
-    radial-gradient(ellipse at 20% 0%, rgba(109, 151, 115, 0.25), transparent 50%),
-    radial-gradient(ellipse at 80% 100%, rgba(180, 102, 23, 0.15), transparent 45%),
-    #f4f6f8;
+    radial-gradient(ellipse at 20% 0%, rgba(197, 239, 239, 0.9), transparent 55%),
+    radial-gradient(ellipse at 80% 100%, rgba(243, 201, 105, 0.28), transparent 50%),
+    #eef8f8;
 }
 
 .admin-login-card {
@@ -1934,7 +1951,7 @@ textarea.form-input {
   gap: 24px;
   align-items: center;
   background:
-    radial-gradient(ellipse at 0% 0%, rgba(78, 182, 232, 0.18), transparent 55%),
+    radial-gradient(ellipse at 0% 0%, rgba(197, 239, 239, 0.85), transparent 55%),
     #fff;
   border: 1px solid var(--border-light);
   border-radius: 16px;
@@ -2030,8 +2047,8 @@ textarea.form-input {
 }
 
 .admin-empty-callout {
-  background: rgba(78, 182, 232, 0.1);
-  border: 1px solid rgba(78, 182, 232, 0.22);
+  background: rgba(191, 63, 23, 0.08);
+  border: 1px solid rgba(191, 63, 23, 0.18);
   border-radius: 12px;
   padding: 12px 14px;
   font-size: 13px;
@@ -2154,7 +2171,7 @@ textarea.form-input {
 }
 
 .admin-funnel-fill-density {
-  background: linear-gradient(90deg, #5bb8a0, #2f9e76);
+  background: linear-gradient(90deg, var(--gold), var(--orange));
 }
 
 .admin-inline-stats {

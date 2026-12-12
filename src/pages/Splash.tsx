@@ -41,8 +41,8 @@ export default function Splash() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.7, ease: 'easeOut' }}
       >
-        <BoopLogo size={72} color="var(--teal)" className="splash-logo" />
-        <h1>Boop</h1>
+        <BoopLogo size={64} className="splash-logo" />
+        <h1>boop</h1>
         <p>Play dates for pups in Mumbai</p>
       </motion.div>
 

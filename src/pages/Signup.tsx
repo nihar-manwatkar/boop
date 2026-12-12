@@ -56,8 +56,8 @@ export default function Signup() {
         transition={{ duration: 0.4 }}
       >
         <div className="auth-logo">
-          <BoopLogo size={56} color="#FFBA00" className="auth-logo-mark" />
-          <h1>Join BOOP</h1>
+          <BoopLogo size={52} className="auth-logo-mark" />
+          <h1>Join the pack</h1>
           <p>Find playdates for your pup in Mumbai</p>
         </div>
 

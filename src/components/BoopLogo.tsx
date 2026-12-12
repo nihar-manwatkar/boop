@@ -1,11 +1,35 @@
+import logoUrl from '../assets/boop-logo.png';
+
 interface BoopLogoProps {
   size?: number;
   className?: string;
   color?: string;
+  /** Compact circle mark for tight spaces; wordmark uses the brand logo art. */
+  variant?: 'mark' | 'wordmark';
 }
 
-/** Minimal dog-nose mark — the thing you boop. */
-export default function BoopLogo({ size = 64, className, color = 'currentColor' }: BoopLogoProps) {
+/** Brand mark / wordmark for BOOP. */
+export default function BoopLogo({
+  size = 64,
+  className,
+  color = '#BF3F17',
+  variant = 'wordmark',
+}: BoopLogoProps) {
+  if (variant === 'wordmark') {
+    const height = size;
+    const width = Math.round(size * (447 / 176));
+    return (
+      <img
+        src={logoUrl}
+        width={width}
+        height={height}
+        alt="boop"
+        className={className}
+        draggable={false}
+      />
+    );
+  }
+
   return (
     <svg
       width={size}
@@ -18,21 +42,9 @@ export default function BoopLogo({ size = 64, className, color = 'currentColor' 
       role="img"
     >
       <title>Boop</title>
-      {/* Soft rounded nose silhouette */}
-      <path
-        d="M40 14
-           C52 14 64 24 66 38
-           C68 50 62 62 40 72
-           C18 62 12 50 14 38
-           C16 24 28 14 40 14Z"
-        fill={color}
-      />
-      {/* Left nostril */}
-      <ellipse cx="31" cy="42" rx="6" ry="8" fill="#f4f7f4" transform="rotate(-12 31 42)" />
-      {/* Right nostril */}
-      <ellipse cx="49" cy="42" rx="6" ry="8" fill="#f4f7f4" transform="rotate(12 49 42)" />
-      {/* Soft highlight */}
-      <ellipse cx="34" cy="28" rx="7" ry="4" fill="#ffffff" opacity="0.22" transform="rotate(-28 34 28)" />
+      <rect width="80" height="80" rx="18" fill="#C5EFEF" />
+      <circle cx="40" cy="40" r="22" fill={color} />
+      <circle cx="40" cy="40" r="7" fill="#C5EFEF" />
     </svg>
   );
 }

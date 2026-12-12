@@ -60,8 +60,7 @@ export default function Login() {
         transition={{ duration: 0.4 }}
       >
         <div className="auth-logo">
-          <BoopLogo size={56} color="#FFBA00" className="auth-logo-mark" />
-          <h1>BOOP</h1>
+          <BoopLogo size={52} className="auth-logo-mark" />
           <p>Sign in with your mobile number</p>
         </div>
 
