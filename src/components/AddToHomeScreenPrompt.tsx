@@ -26,7 +26,7 @@ export default function AddToHomeScreenPrompt() {
             {!manualGuide ? (
               <>
                 <div className="a2hs-icon-wrap" aria-hidden>
-                  <img src="/icons/icon-192.png" alt="" className="a2hs-icon" width={72} height={72} />
+                  <img src="/icons/icon-512.png" alt="" className="a2hs-icon" width={72} height={72} />
                 </div>
                 <h2 id="a2hs-title">Add BOOP to your Home Screen?</h2>
                 <p className="a2hs-copy">
@@ -47,7 +47,7 @@ export default function AddToHomeScreenPrompt() {
             ) : manualGuide === 'ios' ? (
               <>
                 <div className="a2hs-icon-wrap" aria-hidden>
-                  <img src="/icons/icon-192.png" alt="" className="a2hs-icon" width={72} height={72} />
+                  <img src="/icons/icon-512.png" alt="" className="a2hs-icon" width={72} height={72} />
                 </div>
                 <h2 id="a2hs-title">Add BOOP from Share</h2>
                 <p className="a2hs-copy">
@@ -68,7 +68,7 @@ export default function AddToHomeScreenPrompt() {
             ) : (
               <>
                 <div className="a2hs-icon-wrap" aria-hidden>
-                  <img src="/icons/icon-192.png" alt="" className="a2hs-icon" width={72} height={72} />
+                  <img src="/icons/icon-512.png" alt="" className="a2hs-icon" width={72} height={72} />
                 </div>
                 <h2 id="a2hs-title">Add BOOP from your browser</h2>
                 <p className="a2hs-copy">

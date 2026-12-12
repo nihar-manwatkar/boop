@@ -294,6 +294,7 @@ textarea.form-input {
   height: 52px;
   max-width: min(240px, 70vw);
   object-fit: contain;
+  shape-rendering: geometricPrecision;
 }
 
 .auth-logo h1 {
@@ -369,6 +370,18 @@ textarea.form-input {
   margin: 0 auto 18px;
   user-select: none;
   pointer-events: none;
+}
+
+.splash-bounce-logo img,
+.splash-bounce-logo svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.auth-logo-mark,
+.discover-brand-logo {
+  image-rendering: auto;
 }
 
 .discover-brand {

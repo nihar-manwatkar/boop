@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import logoUrl from '../assets/boop-logo-clean.png';
+import BoopLogo from './BoopLogo';
 
 interface SplashWordmarkProps {
   className?: string;
@@ -16,21 +16,11 @@ export default function SplashWordmark({ className }: SplashWordmarkProps) {
   const classNames = `splash-bounce-logo ${className ?? ''}`;
 
   if (alreadyPlayed) {
-    return (
-      <img
-        src={logoUrl}
-        alt=""
-        draggable={false}
-        className={classNames}
-      />
-    );
+    return <BoopLogo size={72} className={classNames} />;
   }
 
   return (
-    <motion.img
-      src={logoUrl}
-      alt=""
-      draggable={false}
+    <motion.div
       className={classNames}
       initial={{ scale: 0.2 }}
       animate={{ scale: [0.2, 1.18, 0.94, 1.04, 1] }}
@@ -39,6 +29,9 @@ export default function SplashWordmark({ className }: SplashWordmarkProps) {
         ease: [0.22, 1.2, 0.36, 1],
         times: [0, 0.45, 0.7, 0.88, 1],
       }}
-    />
+      style={{ display: 'inline-flex', transformOrigin: 'center' }}
+    >
+      <BoopLogo size={72} />
+    </motion.div>
   );
 }
