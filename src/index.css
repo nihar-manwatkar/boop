@@ -1,6 +1,6 @@
 :root {
   /* Brand palette — mint wash, navy type, burnt-orange accent, soft gold */
-  --mint: #c5efef;
+  --mint: #c6efef;
   --navy: #1f5673;
   --orange: #bf3f17;
   --orange-deep: #a33412;
@@ -13,7 +13,7 @@
   --teal: var(--orange);
   --teal-hover: var(--orange-deep);
   --pill-bg: rgba(255, 255, 255, 0.72);
-  --gradient-top: #c5efef;
+  --gradient-top: #c6efef;
   --gradient-bottom: #f4fbfb;
 
   /* Legacy aliases (admin / scattered refs) */
@@ -334,21 +334,70 @@ textarea.form-input {
   background: var(--bg-white);
 }
 
-/* Splash — calm & minimal */
+/* Splash — colorful intro, settles to mint */
 .splash-page {
   height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: var(--bg);
+  background: #f3c969;
   position: relative;
   overflow: hidden;
+  cursor: pointer;
+}
+
+.splash-color-bursts {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.splash-burst {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(8px);
+}
+
+.splash-burst-gold {
+  width: min(70vw, 320px);
+  height: min(70vw, 320px);
+  left: 8%;
+  top: 18%;
+  background: radial-gradient(circle, rgba(243, 201, 105, 0.95) 0%, transparent 70%);
+}
+
+.splash-burst-navy {
+  width: min(65vw, 300px);
+  height: min(65vw, 300px);
+  right: 4%;
+  top: 28%;
+  background: radial-gradient(circle, rgba(31, 86, 115, 0.9) 0%, transparent 70%);
+}
+
+.splash-burst-orange {
+  width: min(80vw, 360px);
+  height: min(80vw, 360px);
+  left: 50%;
+  top: 42%;
+  translate: -50% -50%;
+  background: radial-gradient(circle, rgba(191, 63, 23, 0.95) 0%, transparent 72%);
+}
+
+.splash-burst-mint {
+  width: min(120vw, 560px);
+  height: min(120vw, 560px);
+  left: 50%;
+  top: 48%;
+  translate: -50% -50%;
+  background: radial-gradient(circle, rgba(198, 239, 239, 0.95) 0%, transparent 68%);
 }
 
 .splash-mark {
   text-align: center;
   z-index: 1;
+  position: relative;
 }
 
 .splash-logo {
@@ -361,25 +410,11 @@ textarea.form-input {
 }
 
 .splash-bounce-logo {
-  display: inline-flex;
-  align-items: flex-end;
-  justify-content: center;
-  height: 72px;
-  max-width: min(300px, 78vw);
-  margin: 0 auto 18px;
-}
-
-.splash-bounce-letter {
   display: block;
-  height: 100%;
-  width: auto;
-  user-select: none;
-  pointer-events: none;
-  margin-left: -10px;
-}
-
-.splash-bounce-letter:first-child {
-  margin-left: 0;
+  width: min(300px, 78vw);
+  height: auto;
+  margin: 0 auto 18px;
+  overflow: visible;
 }
 
 .discover-brand {
@@ -407,15 +442,18 @@ textarea.form-input {
 .splash-mark p {
   margin-top: 10px;
   font-size: 15px;
-  font-weight: 500;
-  color: var(--text-muted);
+  font-weight: 600;
+  color: #1f5673;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 .splash-hint {
   position: absolute;
   bottom: 40px;
   font-size: 13px;
-  color: var(--text-muted);
+  font-weight: 600;
+  color: #1f5673;
+  z-index: 1;
 }
 
 /* Profile setup */
