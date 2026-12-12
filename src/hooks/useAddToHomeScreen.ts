@@ -46,6 +46,7 @@ export function useAddToHomeScreen() {
     if (!shouldShowA2hsPrompt()) return;
 
     const timer = window.setTimeout(() => {
+      if (location.pathname === '/') return;
       if (!shouldShowA2hsPrompt()) return;
       setVisible(true);
       trackA2hs('A2HS_Prompt_Shown');

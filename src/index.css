@@ -2424,7 +2424,7 @@ textarea.form-input {
   left: 50%;
   width: min(430px, 100%);
   transform: translateX(-50%);
-  z-index: 200;
+  z-index: 400;
   display: flex;
   align-items: flex-end;
   justify-content: center;

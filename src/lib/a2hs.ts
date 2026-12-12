@@ -6,7 +6,8 @@ export interface A2hsState {
   remindAt?: number;
 }
 
-export const A2HS_STORAGE_KEY = 'boop-a2hs';
+/** v2 reset so earlier test dismissals do not permanently hide the prompt */
+export const A2HS_STORAGE_KEY = 'boop-a2hs-v2';
 export const REMIND_MS = 3 * 24 * 60 * 60 * 1000;
 
 export function loadA2hsState(): A2hsState | null {
