@@ -182,7 +182,7 @@ function ensureStaffAdmins(state: DemoState) {
       phone: PRIMARY_ADMIN_PHONE,
       name: 'Primary Admin',
       passwordHash: migrated,
-      createdAt: new Date().toISOString(),
+      createdAt: '2024-01-01T00:00:00.000Z',
       isPrimary: true,
     };
   }
@@ -1146,6 +1146,24 @@ export const demoApi = {
     save(state);
   },
 
+  async adminRemoveStaffByPhone(phone: string) {
+    const state = load();
+    ensureStaffAdmins(state);
+    const normalized = normalizeAdminPhone(phone);
+    const admin = state.admins[normalized];
+    if (!admin) return;
+    if (admin.isPrimary) throw new Error('Cannot remove the primary admin');
+    delete state.admins[admin.phone];
+    delete state.users[admin.id];
+    state.events.push({
+      eventName: 'admin_removed',
+      userId: state.sessionUserId ?? undefined,
+      properties: { phone: admin.phone },
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+  },
+
   async adminResetStaffPassword(adminId: string, password: string) {
     const state = load();
     ensureStaffAdmins(state);
@@ -1168,6 +1186,84 @@ export const demoApi = {
       createdAt: new Date().toISOString(),
     });
     save(state);
+  },
+
+  async adminResetStaffPasswordByPhone(phone: string, password: string) {
+    const state = load();
+    ensureStaffAdmins(state);
+    const normalized = normalizeAdminPhone(phone);
+    let admin = state.admins[normalized];
+    const trimmed = password.trim();
+    if (trimmed.length < 8) throw new Error('Password must be at least 8 characters');
+    const passwordHash = await hashSecret(trimmed);
+    if (!admin) {
+      admin = {
+        id: uid('admin'),
+        phone: normalized,
+        name: null,
+        passwordHash,
+        createdAt: new Date().toISOString(),
+      };
+      state.admins[normalized] = admin;
+    } else {
+      admin.passwordHash = passwordHash;
+    }
+    if (admin.isPrimary) {
+      try {
+        localStorage.setItem(ADMIN_PASS_KEY, passwordHash);
+      } catch {
+        /* ignore */
+      }
+    }
+    state.events.push({
+      eventName: 'admin_password_reset',
+      userId: state.sessionUserId ?? undefined,
+      properties: { phone: normalized },
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+  },
+
+  /** After a successful shared-directory login, materialize a local staff session. */
+  async claimStaffSession(phone: string, password: string, meta?: { name?: string | null }): Promise<UserProfile> {
+    const state = load();
+    ensureStaffAdmins(state);
+    const normalized = normalizeAdminPhone(phone);
+    const trimmed = password.trim();
+    if (trimmed.length < 8) throw new Error('Invalid admin phone or password');
+    const passwordHash = await hashSecret(trimmed);
+    let admin = state.admins[normalized];
+    if (!admin) {
+      admin = {
+        id: uid('admin'),
+        phone: normalized,
+        name: meta?.name ?? null,
+        passwordHash,
+        createdAt: new Date().toISOString(),
+        isPrimary: normalized === PRIMARY_ADMIN_PHONE,
+      };
+      state.admins[normalized] = admin;
+    } else {
+      admin.passwordHash = passwordHash;
+      if (meta?.name) admin.name = meta.name;
+    }
+    if (admin.isPrimary) {
+      try {
+        localStorage.setItem(ADMIN_PASS_KEY, passwordHash);
+      } catch {
+        /* ignore */
+      }
+    }
+    const user = ensureStaffSessionUser(state, admin);
+    state.sessionUserId = user.id;
+    state.events.push({
+      eventName: 'admin_login',
+      userId: user.id,
+      properties: { source: 'directory' },
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+    return toUserProfile(user);
   },
 
   async adminReports(): Promise<ReportRow[]> {

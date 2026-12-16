@@ -944,6 +944,23 @@ const supabaseApi = {
 const demoAdminApi = {
   ...demoApi,
   async loginAdmin(phone: string, password: string) {
+    // Prefer shared directory so staff created on another device can sign in here.
+    try {
+      await loginAdminDirectory(phone, password);
+      const remote = await listRemoteAdmins();
+      const normalized = `+91${phone.replace(/\D/g, '').slice(-10)}`;
+      const match = remote?.find((a) => a.phone === normalized);
+      const profile = await demoApi.claimStaffSession(phone, password, { name: match?.name ?? null });
+      await syncAdminDirectory();
+      return profile;
+    } catch (remoteError) {
+      const message = remoteError instanceof Error ? remoteError.message : '';
+      // Directory answered with a firm reject — do not unlock via a stale local copy.
+      if (/invalid admin phone or password/i.test(message)) {
+        throw remoteError instanceof Error ? remoteError : new Error(message);
+      }
+      console.error('Shared admin directory login unavailable, trying local staff list', remoteError);
+    }
     const profile = await demoApi.loginAdmin(phone, password);
     try {
       await loginAdminDirectory(phone, password);
@@ -1009,22 +1026,44 @@ const demoAdminApi = {
     const local = await demoApi.adminListStaff();
     const remote = await listRemoteAdmins();
     if (!remote) return local;
-    return mergeAdminStaff(local, remote);
+    const remotePhones = new Set(remote.map((a) => a.phone));
+    for (const row of local) {
+      if (!row.isPrimary && !remotePhones.has(row.phone)) {
+        try {
+          await demoApi.adminRemoveStaffByPhone(row.phone);
+        } catch {
+          /* ignore prune errors */
+        }
+      }
+    }
+    const pruned = await demoApi.adminListStaff();
+    return mergeAdminStaff(pruned, remote);
   },
   async adminCreateStaff(input: { phone: string; name?: string; password: string }) {
-    const local = await demoApi.adminCreateStaff(input);
+    // Shared directory first so other devices can sign in immediately.
     try {
       await createRemoteAdmin(input);
     } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/already an admin|parent account|limit reached|required/i.test(message)) throw error;
       console.error('Could not sync new admin to shared directory', error);
     }
-    return local;
+    return demoApi.adminCreateStaff(input);
   },
   async adminRemoveStaff(adminId: string) {
-    const before = await demoApi.adminListStaff();
-    const row = before.find((a) => a.id === adminId);
-    await demoApi.adminRemoveStaff(adminId);
-    if (!row) return;
+    const local = await demoApi.adminListStaff();
+    const remote = (await listRemoteAdmins()) ?? [];
+    const row =
+      local.find((a) => a.id === adminId) ||
+      remote.find((a) => a.id === adminId) ||
+      mergeAdminStaff(local, remote).find((a) => a.id === adminId);
+    if (!row) throw new Error('Admin not found');
+    if (row.isPrimary) throw new Error('Cannot remove the primary admin');
+    try {
+      await demoApi.adminRemoveStaffByPhone(row.phone);
+    } catch (error) {
+      if (!(error instanceof Error && error.message === 'Admin not found')) throw error;
+    }
     try {
       await removeRemoteAdmin({ adminId: row.id, phone: row.phone });
     } catch (error) {
@@ -1032,10 +1071,14 @@ const demoAdminApi = {
     }
   },
   async adminResetStaffPassword(adminId: string, password: string) {
-    const before = await demoApi.adminListStaff();
-    const row = before.find((a) => a.id === adminId);
-    await demoApi.adminResetStaffPassword(adminId, password);
-    if (!row) return;
+    const local = await demoApi.adminListStaff();
+    const remote = (await listRemoteAdmins()) ?? [];
+    const row =
+      local.find((a) => a.id === adminId) ||
+      remote.find((a) => a.id === adminId) ||
+      mergeAdminStaff(local, remote).find((a) => a.id === adminId);
+    if (!row) throw new Error('Admin not found');
+    await demoApi.adminResetStaffPasswordByPhone(row.phone, password);
     try {
       await resetRemoteAdminPassword({ adminId: row.id, phone: row.phone, password });
     } catch (error) {

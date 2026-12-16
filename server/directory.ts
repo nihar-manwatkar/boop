@@ -69,7 +69,7 @@ function emptyState(): DirectoryState {
         phone: PRIMARY_ADMIN_PHONE,
         name: 'Primary Admin',
         passwordHash: null,
-        createdAt: new Date().toISOString(),
+        createdAt: '2024-01-01T00:00:00.000Z',
         isPrimary: true,
       },
     },
@@ -88,9 +88,12 @@ function ensurePrimaryAdmin(state: DirectoryState) {
       phone: PRIMARY_ADMIN_PHONE,
       name: 'Primary Admin',
       passwordHash: null,
-      createdAt: new Date().toISOString(),
+      createdAt: '2024-01-01T00:00:00.000Z',
       isPrimary: true,
     };
+  } else {
+    state.admins[PRIMARY_ADMIN_PHONE].isPrimary = true;
+    state.admins[PRIMARY_ADMIN_PHONE].id = 'admin_primary';
   }
 }
 
