@@ -8,20 +8,31 @@ import {
 } from './adminHealth';
 import { demoApi } from './demoStore';
 import {
+  clearUserSessionToken,
+  getUserSessionToken,
+  serverDeleteAccount,
+  serverGetMe,
+  serverListDiscover,
+  serverLogout,
+  serverRequestOtp,
+  serverSaveParent,
+  serverSavePet,
+  serverSavePrefs,
+  serverVerifyOtp,
+} from './accountClient';
+import {
   clearAdminDirectorySession,
   createRemoteAdmin,
   deleteRemoteAccount,
   hasAdminDirectorySession,
   listRemoteAdmins,
   loginAdminDirectory,
-  lookupRemoteAccount,
   mergeAdminStaff,
   mergeAdminUsers,
   mergeDeletedUsers,
   removeRemoteAdmin,
   requireAdminDirectory,
   resetRemoteAdminPassword,
-  syncAdminDirectory,
   updateAdminDirectory,
 } from './adminDirectory';
 import { isDemoMode } from './config';
@@ -953,6 +964,7 @@ const demoAdminApi = {
   ...demoApi,
   async loginAdmin(phone: string, password: string) {
     clearAdminDirectorySession();
+    clearUserSessionToken();
     // Shared directory session is required so Users shows live signups from every device.
     try {
       await loginAdminDirectory(phone, password);
@@ -960,7 +972,6 @@ const demoAdminApi = {
       const normalized = `+91${phone.replace(/\D/g, '').slice(-10)}`;
       const match = remote?.find((a) => a.phone === normalized);
       const profile = await demoApi.claimStaffSession(phone, password, { name: match?.name ?? null });
-      await syncAdminDirectory({ critical: false });
       if (!hasAdminDirectorySession()) {
         throw new Error('Could not open the shared user directory. Try again.');
       }
@@ -984,67 +995,84 @@ const demoAdminApi = {
           : 'Signed in locally, but shared users are unavailable. Check your connection and try again.',
       );
     }
-    await syncAdminDirectory({ critical: false });
     return profile;
+  },
+  async requestOtp(phone: string) {
+    return serverRequestOtp(phone);
   },
   async logout() {
     clearAdminDirectorySession();
+    await serverLogout();
     return demoApi.logout();
   },
   async verifyOtp(phone: string, code: string) {
-    // Validate OTP first, then restore from shared directory when this number
-    // already has a profile (so phone/laptop share one account).
-    demoApi.assertOtp(phone, code);
-    try {
-      const remote = await lookupRemoteAccount(phone);
-      if (remote?.profile && remote.status !== 'banned' && remote.status !== 'suspended') {
-        const restored = await demoApi.hydrateFromRemoteProfile(remote.profile);
-        await syncAdminDirectory({ critical: true });
-        return restored;
-      }
-    } catch (error) {
-      console.error('Could not restore shared profile, continuing with local account', error);
-    }
-    const profile = await demoApi.verifyOtp(phone, code);
-    await syncAdminDirectory({ critical: true });
-    return profile;
+    clearAdminDirectorySession();
+    const remote = await serverVerifyOtp(phone, code);
+    return demoApi.applyServerProfile(remote, { setSession: true });
   },
   async savePet(data: Parameters<typeof demoApi.savePet>[0]) {
-    const profile = await demoApi.savePet(data);
-    await syncAdminDirectory({ critical: true });
-    return profile;
+    const remote = await serverSavePet(data);
+    return demoApi.applyServerProfile(remote, { setSession: true });
   },
   async saveParent(data: Parameters<typeof demoApi.saveParent>[0]) {
-    const profile = await demoApi.saveParent(data);
-    await syncAdminDirectory({ critical: true });
-    return profile;
+    const remote = await serverSaveParent(data);
+    return demoApi.applyServerProfile(remote, { setSession: true });
   },
   async savePrefs(data: Parameters<typeof demoApi.savePrefs>[0]) {
-    const profile = await demoApi.savePrefs(data);
-    await syncAdminDirectory({ critical: true });
-    return profile;
+    const remote = await serverSavePrefs(data);
+    return demoApi.applyServerProfile(remote, { setSession: true });
   },
   async deleteAccount(reason: string, details?: string) {
-    await demoApi.deleteAccount(reason, details);
-    await syncAdminDirectory({ critical: true });
+    await serverDeleteAccount(reason, details);
+    await demoApi.logout();
   },
   async getCurrentUser() {
-    const profile = await demoApi.getCurrentUser();
-    if (profile && profile.role !== 'admin') {
-      await syncAdminDirectory({ critical: false });
+    const local = await demoApi.getCurrentUser();
+    if (local?.role === 'admin') return local;
+
+    const remote = await serverGetMe();
+    if (remote) {
+      return demoApi.applyServerProfile(remote, { setSession: true });
     }
-    return profile;
+
+    // Stale browser-only parent session must not keep someone signed in.
+    if (local) {
+      await demoApi.logout();
+    }
+    return null;
+  },
+  async getFeed() {
+    const me = await this.getCurrentUser();
+    if (me?.phone && me.role !== 'admin') {
+      try {
+        const profiles = await serverListDiscover(me.phone);
+        demoApi.importDiscoverProfiles(profiles as Record<string, unknown>[], me.id);
+      } catch (error) {
+        console.error('Could not load shared discover profiles', error);
+      }
+    }
+    return demoApi.getFeed();
+  },
+  async getFilters() {
+    const me = await serverGetMe();
+    if (me?.prefs) return me.prefs;
+    return demoApi.getFilters();
+  },
+  async setFilters(filters: Filters) {
+    if (getUserSessionToken()) {
+      const remote = await serverSavePrefs(filters);
+      demoApi.applyServerProfile(remote, { setSession: true });
+      return;
+    }
+    return demoApi.setFilters(filters);
   },
   async adminUsers(query = '') {
-    await syncAdminDirectory({ critical: false });
     const remote = await requireAdminDirectory();
     const local = await demoApi.adminUsers(query);
-    // Live accounts map is source of truth. Deleted list is audit history only —
-    // do not hide active accounts just because the phone appears in old deletes.
+    // Server directory is the source of truth for live parent accounts.
     return mergeAdminUsers(local, remote.accounts, query);
   },
   async adminDeletedUsers() {
-    await syncAdminDirectory({ critical: false });
     const remote = await requireAdminDirectory();
     const local = await demoApi.adminDeletedUsers();
     return mergeDeletedUsers(local, remote.deleted);
@@ -1059,7 +1087,6 @@ const demoAdminApi = {
       await demoApi.adminUpdateUser(userId, patch);
     }
     await updateAdminDirectory(match.phone, patch);
-    await syncAdminDirectory({ critical: false });
   },
   async adminDeleteUser(userId: string) {
     const local = await demoApi.adminUsers();
@@ -1073,7 +1100,6 @@ const demoAdminApi = {
       await demoApi.adminDeleteUser(userId);
     }
     await deleteRemoteAccount(match.phone, 'Deleted by admin');
-    await syncAdminDirectory({ critical: false });
   },
   async adminListStaff() {
     const local = await demoApi.adminListStaff();

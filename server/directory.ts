@@ -42,8 +42,22 @@ export interface DirectoryDeletion {
   deletedAt: string;
 }
 
+interface DirectorySession {
+  token: string;
+  expiresAt: number;
+  /** Legacy sessions without kind are treated as admin. */
+  kind?: 'admin' | 'user';
+  phone?: string;
+}
+
+interface DirectoryOtp {
+  code: string;
+  expiresAt: number;
+}
+
 interface DirectoryState {
-  sessions: { token: string; expiresAt: number }[];
+  sessions: DirectorySession[];
+  otps: Record<string, DirectoryOtp>;
   accounts: Record<string, DirectoryAccount>;
   admins: Record<string, DirectoryAdmin>;
   deleted: DirectoryDeletion[];
@@ -64,6 +78,7 @@ function storePath() {
 function emptyState(): DirectoryState {
   return {
     sessions: [],
+    otps: {},
     accounts: {},
     admins: {
       [PRIMARY_ADMIN_PHONE]: {
@@ -102,6 +117,7 @@ function ensurePrimaryAdmin(state: DirectoryState) {
 function normalizeState(parsed: Partial<DirectoryState> | null | undefined): DirectoryState {
   const state: DirectoryState = {
     sessions: Array.isArray(parsed?.sessions) ? parsed.sessions : [],
+    otps: parsed?.otps && typeof parsed.otps === 'object' ? parsed.otps : {},
     accounts: parsed?.accounts && typeof parsed.accounts === 'object' ? parsed.accounts : {},
     admins: parsed?.admins && typeof parsed.admins === 'object' ? parsed.admins : {},
     deleted: Array.isArray(parsed?.deleted) ? parsed.deleted : [],
@@ -206,11 +222,106 @@ function tokenFrom(req: IncomingMessage) {
   return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
 }
 
+function pruneSessions(state: DirectoryState) {
+  const now = Date.now();
+  state.sessions = state.sessions.filter((s) => s.expiresAt > now).slice(-80);
+  if (state.otps) {
+    for (const [phone, otp] of Object.entries(state.otps)) {
+      if (!otp || otp.expiresAt <= now) delete state.otps[phone];
+    }
+  }
+}
+
 function sessionOk(state: DirectoryState, token: string) {
   if (!token) return false;
-  const now = Date.now();
-  state.sessions = state.sessions.filter((s) => s.expiresAt > now);
-  return state.sessions.some((s) => s.token === token);
+  pruneSessions(state);
+  return state.sessions.some((s) => s.token === token && (s.kind === 'admin' || !s.kind));
+}
+
+function findUserSession(state: DirectoryState, token: string): DirectorySession | null {
+  if (!token) return null;
+  pruneSessions(state);
+  return state.sessions.find((s) => s.token === token && s.kind === 'user') ?? null;
+}
+
+function makeOtpCode() {
+  return String(randomBytes(3).readUIntBE(0, 3) % 1_000_000).padStart(6, '0');
+}
+
+function publicProfile(account: DirectoryAccount): Record<string, unknown> {
+  const base = {
+    id: account.id,
+    phone: account.phone,
+    email: account.email,
+    role: 'user' as const,
+    status: account.status,
+    city: account.city,
+    neighborhood: account.neighborhood,
+    onboardingStep: account.onboardingStep,
+    createdAt: account.createdAt,
+  };
+  if (account.profile && typeof account.profile === 'object') {
+    return {
+      ...account.profile,
+      ...base,
+      notificationsEnabled:
+        account.profile.notificationsEnabled === undefined
+          ? true
+          : Boolean(account.profile.notificationsEnabled),
+    };
+  }
+  return { ...base, notificationsEnabled: true };
+}
+
+function touchAccount(account: DirectoryAccount, profile: Record<string, unknown>) {
+  account.updatedAt = new Date().toISOString();
+  account.profile = profile;
+  account.onboardingStep =
+    profile.onboardingStep === 'parent' || profile.onboardingStep === 'prefs' || profile.onboardingStep === 'done'
+      ? profile.onboardingStep
+      : account.onboardingStep;
+  if (typeof profile.neighborhood === 'string') {
+    account.neighborhood = clip(profile.neighborhood, 80) || null;
+  }
+  const pet = profile.pet && typeof profile.pet === 'object' ? (profile.pet as Record<string, unknown>) : null;
+  const parent =
+    profile.parent && typeof profile.parent === 'object' ? (profile.parent as Record<string, unknown>) : null;
+  if (pet && typeof pet.name === 'string') account.petName = clip(pet.name, 80) || undefined;
+  if (parent && typeof parent.name === 'string') account.parentName = clip(parent.name, 80) || undefined;
+}
+
+function ensureParentAccount(state: DirectoryState, phone: string): DirectoryAccount {
+  const existing = state.accounts[phone];
+  if (existing) return existing;
+  if (Object.keys(state.accounts).length >= MAX_ACCOUNTS) {
+    throw new Error('Account limit reached');
+  }
+  const id = `user_${randomBytes(6).toString('hex')}`;
+  const now = new Date().toISOString();
+  const account: DirectoryAccount = {
+    id,
+    phone,
+    email: null,
+    role: 'user',
+    status: 'active',
+    neighborhood: null,
+    city: 'Mumbai',
+    onboardingStep: 'pet',
+    createdAt: now,
+    updatedAt: now,
+    profile: {
+      id,
+      phone,
+      role: 'user',
+      status: 'active',
+      city: 'Mumbai',
+      onboardingStep: 'pet',
+      notificationsEnabled: true,
+      createdAt: now,
+    },
+  };
+  state.accounts[phone] = account;
+  return account;
 }
 
 function publicAdmin(admin: DirectoryAdmin) {
@@ -303,8 +414,13 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
           return 'auth' as const;
         }
         const now = Date.now();
-        state.sessions = state.sessions.filter((s) => s.expiresAt > now).slice(-40);
-        state.sessions.push({ token, expiresAt: now + 12 * 60 * 60 * 1000 });
+        pruneSessions(state);
+        state.sessions.push({
+          token,
+          expiresAt: now + 12 * 60 * 60 * 1000,
+          kind: 'admin',
+          phone,
+        });
         await writeState(state);
         return 'ok' as const;
       });
@@ -313,6 +429,279 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
         return;
       }
       json(res, 200, { token });
+      return;
+    }
+
+    if (action === 'user-request-otp') {
+      const phone = phoneOf(body.phone);
+      if (!phone) {
+        json(res, 400, { error: 'Valid phone required' });
+        return;
+      }
+      const code = makeOtpCode();
+      const result = await withLock(async () => {
+        const state = await readState();
+        if (state.admins[phone]) return 'staff' as const;
+        pruneSessions(state);
+        state.otps[phone] = { code, expiresAt: Date.now() + 10 * 60 * 1000 };
+        await writeState(state);
+        return 'ok' as const;
+      });
+      if (result === 'staff') {
+        json(res, 400, { error: 'This number is a staff admin login. Open /admin instead.' });
+        return;
+      }
+      json(res, 200, { ok: true, demoCode: code });
+      return;
+    }
+
+    if (action === 'user-verify-otp') {
+      const phone = phoneOf(body.phone);
+      const code = clip(body.code, 12);
+      if (!phone || !code) {
+        json(res, 400, { error: 'Phone and OTP required' });
+        return;
+      }
+      const token = randomBytes(24).toString('hex');
+      const verified = await withLock(async () => {
+        const state = await readState();
+        if (state.admins[phone]) return { error: 'staff' as const };
+        const otp = state.otps[phone];
+        if (!otp || otp.expiresAt <= Date.now() || otp.code !== code) {
+          return { error: 'otp' as const };
+        }
+        delete state.otps[phone];
+        const account = ensureParentAccount(state, phone);
+        if (account.status === 'banned' || account.status === 'suspended') {
+          return { error: 'status' as const, status: account.status };
+        }
+        pruneSessions(state);
+        state.sessions.push({
+          token,
+          expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+          kind: 'user',
+          phone,
+        });
+        await writeState(state);
+        return { error: null, profile: publicProfile(account) };
+      });
+      if (verified.error === 'staff') {
+        json(res, 400, { error: 'This number is a staff admin login. Open /admin instead.' });
+        return;
+      }
+      if (verified.error === 'otp') {
+        json(res, 401, { error: 'Invalid or expired OTP. Request a new code.' });
+        return;
+      }
+      if (verified.error === 'status') {
+        json(res, 403, { error: `Account is ${verified.status}. Contact support.` });
+        return;
+      }
+      json(res, 200, { token, profile: verified.profile });
+      return;
+    }
+
+    if (action === 'user-me') {
+      const token = tokenFrom(req);
+      const result = await withLock(async () => {
+        const state = await readState();
+        const session = findUserSession(state, token);
+        if (!session?.phone) return null;
+        const account = state.accounts[session.phone];
+        if (!account || state.admins[session.phone]) return null;
+        await writeState(state);
+        return publicProfile(account);
+      });
+      if (!result) {
+        json(res, 401, { error: 'Sign in again' });
+        return;
+      }
+      json(res, 200, { profile: result });
+      return;
+    }
+
+    if (action === 'user-logout') {
+      const token = tokenFrom(req);
+      await withLock(async () => {
+        const state = await readState();
+        state.sessions = state.sessions.filter((s) => s.token !== token);
+        await writeState(state);
+      });
+      json(res, 200, { ok: true });
+      return;
+    }
+
+    if (action === 'user-save-pet') {
+      const token = tokenFrom(req);
+      const saved = await withLock(async () => {
+        const state = await readState();
+        const session = findUserSession(state, token);
+        if (!session?.phone) return 'auth' as const;
+        const account = state.accounts[session.phone];
+        if (!account) return 'auth' as const;
+        const profile = publicProfile(account);
+        const photos = Array.isArray(body.photos)
+          ? body.photos.filter((p): p is string => typeof p === 'string').slice(0, 6).map((p) => p.slice(0, 1_500_000))
+          : [];
+        const existingPet =
+          profile.pet && typeof profile.pet === 'object' ? (profile.pet as Record<string, unknown>) : {};
+        profile.pet = {
+          id: typeof existingPet.id === 'string' ? existingPet.id : `pet_${randomBytes(6).toString('hex')}`,
+          name: clip(body.name, 80),
+          breed: clip(body.breed, 80),
+          age: Number(body.age) || 0,
+          size: clip(body.size, 16) || 'medium',
+          energy: clip(body.energy, 16) || 'moderate',
+          trainingLevel: clip(body.trainingLevel, 32) || 'some',
+          bio: clip(body.bio, 500),
+          traits: Array.isArray(body.traits)
+            ? body.traits.filter((t): t is string => typeof t === 'string').slice(0, 12).map((t) => clip(t, 40))
+            : [],
+          purposes: Array.isArray(body.purposes)
+            ? body.purposes.filter((t): t is string => typeof t === 'string').slice(0, 8).map((t) => clip(t, 40))
+            : [],
+          photos,
+        };
+        profile.onboardingStep = 'parent';
+        touchAccount(account, profile);
+        await writeState(state);
+        return publicProfile(account);
+      });
+      if (saved === 'auth') {
+        json(res, 401, { error: 'Sign in again' });
+        return;
+      }
+      json(res, 200, { profile: saved });
+      return;
+    }
+
+    if (action === 'user-save-parent') {
+      const token = tokenFrom(req);
+      const saved = await withLock(async () => {
+        const state = await readState();
+        const session = findUserSession(state, token);
+        if (!session?.phone) return 'auth' as const;
+        const account = state.accounts[session.phone];
+        if (!account) return 'auth' as const;
+        const profile = publicProfile(account);
+        const photo =
+          typeof body.photo === 'string' && body.photo.startsWith('data:')
+            ? body.photo.slice(0, 1_500_000)
+            : typeof body.photo === 'string'
+              ? clip(body.photo, 500)
+              : undefined;
+        profile.parent = {
+          name: clip(body.name, 80),
+          age: Number(body.age) || 0,
+          gender: clip(body.gender, 40) || undefined,
+          interests: Array.isArray(body.interests)
+            ? body.interests.filter((t): t is string => typeof t === 'string').slice(0, 12).map((t) => clip(t, 40))
+            : [],
+          bio: clip(body.bio, 500),
+          ...(photo ? { photo } : {}),
+        };
+        profile.neighborhood = clip(body.neighborhood, 80) || 'Mumbai';
+        if (typeof body.latitude === 'number') profile.latitude = body.latitude;
+        if (typeof body.longitude === 'number') profile.longitude = body.longitude;
+        profile.onboardingStep = 'prefs';
+        touchAccount(account, profile);
+        await writeState(state);
+        return publicProfile(account);
+      });
+      if (saved === 'auth') {
+        json(res, 401, { error: 'Sign in again' });
+        return;
+      }
+      json(res, 200, { profile: saved });
+      return;
+    }
+
+    if (action === 'user-save-prefs') {
+      const token = tokenFrom(req);
+      const saved = await withLock(async () => {
+        const state = await readState();
+        const session = findUserSession(state, token);
+        if (!session?.phone) return 'auth' as const;
+        const account = state.accounts[session.phone];
+        if (!account) return 'auth' as const;
+        const profile = publicProfile(account);
+        profile.prefs = {
+          maxDistanceKm: Number(body.maxDistanceKm) || 10,
+          purposes: Array.isArray(body.purposes)
+            ? body.purposes.filter((t): t is string => typeof t === 'string').slice(0, 8).map((t) => clip(t, 40))
+            : [],
+          minPetAge: body.minPetAge === undefined ? undefined : Number(body.minPetAge),
+          maxPetAge: body.maxPetAge === undefined ? undefined : Number(body.maxPetAge),
+        };
+        if (body.notificationsEnabled !== undefined) {
+          profile.notificationsEnabled = Boolean(body.notificationsEnabled);
+        }
+        profile.onboardingStep = 'done';
+        touchAccount(account, profile);
+        await writeState(state);
+        return publicProfile(account);
+      });
+      if (saved === 'auth') {
+        json(res, 401, { error: 'Sign in again' });
+        return;
+      }
+      json(res, 200, { profile: saved });
+      return;
+    }
+
+    if (action === 'user-delete') {
+      const token = tokenFrom(req);
+      const reason = clip(body.reason, 120) || 'Deleted by user';
+      const details = clip(body.details, 500) || null;
+      const deleted = await withLock(async () => {
+        const state = await readState();
+        const session = findUserSession(state, token);
+        if (!session?.phone) return 'auth' as const;
+        const phone = session.phone;
+        const account = state.accounts[phone];
+        if (!account) return 'auth' as const;
+        state.deleted.unshift({
+          id: `del_${randomBytes(6).toString('hex')}`,
+          userId: account.id,
+          phone,
+          email: account.email ?? null,
+          parentName: account.parentName ?? null,
+          petName: account.petName ?? null,
+          reason,
+          details,
+          deletedAt: new Date().toISOString(),
+        });
+        state.deleted = state.deleted.slice(0, MAX_DELETED);
+        delete state.accounts[phone];
+        state.sessions = state.sessions.filter((s) => !(s.kind === 'user' && s.phone === phone));
+        await writeState(state);
+        return 'ok' as const;
+      });
+      if (deleted === 'auth') {
+        json(res, 401, { error: 'Sign in again' });
+        return;
+      }
+      json(res, 200, { ok: true });
+      return;
+    }
+
+    if (action === 'list-discover') {
+      const exclude = phoneOf(body.phone);
+      const profiles = await withLock(async () => {
+        const state = await readState();
+        return Object.values(state.accounts)
+          .filter((account) => {
+            if (state.admins[account.phone]) return false;
+            if (exclude && account.phone === exclude) return false;
+            if (account.status !== 'active') return false;
+            if (account.onboardingStep !== 'done') return false;
+            const profile = account.profile;
+            if (!profile || typeof profile !== 'object') return false;
+            return Boolean((profile as { pet?: unknown }).pet);
+          })
+          .map((account) => publicProfile(account));
+      });
+      json(res, 200, { profiles });
       return;
     }
 
@@ -446,6 +835,7 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
           state.deleted = state.deleted.slice(0, MAX_DELETED);
         }
         if (account) delete state.accounts[phone];
+        state.sessions = state.sessions.filter((s) => !(s.kind === 'user' && s.phone === phone));
         await writeState(state);
         return 'ok' as const;
       });
