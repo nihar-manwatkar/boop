@@ -37,14 +37,13 @@ export default function AdminUsers() {
     active: users.filter((u) => u.status === 'active').length,
     suspended: users.filter((u) => u.status === 'suspended').length,
     banned: users.filter((u) => u.status === 'banned').length,
-    verified: users.filter((u) => u.isVerified).length,
     incomplete: users.filter((u) => u.onboardingStep !== 'done').length,
   };
 
   return (
     <div>
       <h1>Users</h1>
-      <p className="admin-sub">Search, verify, suspend, or ban accounts.</p>
+      <p className="admin-sub">Search, suspend, or ban accounts.</p>
       {error && <div className="error-banner">{error}</div>}
 
       <div className="admin-inline-stats" style={{ marginBottom: 16, borderTop: 'none', paddingTop: 0 }}>
@@ -53,9 +52,6 @@ export default function AdminUsers() {
         </span>
         <span>
           Active: <strong>{summary.active}</strong>
-        </span>
-        <span>
-          Verified: <strong>{summary.verified}</strong>
         </span>
         <span>
           Incomplete onboarding: <strong>{summary.incomplete}</strong>
@@ -88,7 +84,6 @@ export default function AdminUsers() {
               <th>Parent / Pet</th>
               <th>Phone</th>
               <th>Status</th>
-              <th>Role</th>
               <th>Onboarding</th>
               <th>Actions</th>
             </tr>
@@ -99,22 +94,13 @@ export default function AdminUsers() {
                 <td>
                   <strong>{u.parentName || '—'}</strong>
                   <div className="muted">{u.petName || 'No pet'} · {u.neighborhood || u.city}</div>
-                  {u.isVerified && <span className="badge-verified">Verified</span>}
                 </td>
                 <td>{u.phone || '—'}</td>
                 <td>
                   <span className={`status-pill status-${u.status}`}>{u.status}</span>
                 </td>
-                <td>{u.role}</td>
                 <td>{u.onboardingStep}</td>
                 <td className="admin-actions">
-                  <button
-                    className="btn btn-ghost"
-                    disabled={busyId === u.id}
-                    onClick={() => update(u.id, { isVerified: !u.isVerified })}
-                  >
-                    {u.isVerified ? 'Unverify' : 'Verify'}
-                  </button>
                   {u.status === 'active' ? (
                     <button
                       className="btn btn-ghost"
@@ -140,15 +126,6 @@ export default function AdminUsers() {
                   >
                     Ban
                   </button>
-                  {u.role !== 'admin' && (
-                    <button
-                      className="btn btn-ghost"
-                      disabled={busyId === u.id}
-                      onClick={() => update(u.id, { role: 'admin' })}
-                    >
-                      Make admin
-                    </button>
-                  )}
                 </td>
               </tr>
             ))}

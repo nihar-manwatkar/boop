@@ -16,7 +16,7 @@ npm run dev
 3. Complete pet → parent → prefs onboarding  
 4. Swipe the **5 real Mumbai test parents** (Bruno, Mochi, Cookie, Raja, Luna) — they live in the demo backend and show up in `/admin` Users  
 
-**Admin panel (demo):** open `/admin` → use the admin mobile number (`9999999999`). The first login sets your password; later logins reuse that password.
+**Admin panel (demo):** open `/admin` → sign in with a staff admin mobile number (primary: `9999999999`). The first login sets your password; later logins reuse that password. Use **Admins** in the sidebar to add more staff — they are not Boop parent accounts and do not appear under Users.
 
 ## Production (Supabase)
 

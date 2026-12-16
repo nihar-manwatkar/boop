@@ -1,11 +1,12 @@
 import { demoApi } from './demoStore';
-import type { AdminUserRow, DeletedAccountRow, UserRole, UserStatus } from '../types';
+import type { AdminStaffRow, AdminUserRow, DeletedAccountRow, UserStatus } from '../types';
 
 const TOKEN_KEY = 'boop-admin-directory-token';
 
 interface DirectoryList {
   accounts: AdminUserRow[];
   deleted: DeletedAccountRow[];
+  admins: AdminStaffRow[];
 }
 
 async function post(body: Record<string, unknown>, token?: string | null) {
@@ -46,6 +47,7 @@ export async function readAdminDirectory(): Promise<DirectoryList | null> {
     return {
       accounts: Array.isArray(data.accounts) ? (data.accounts as AdminUserRow[]) : [],
       deleted: Array.isArray(data.deleted) ? (data.deleted as DeletedAccountRow[]) : [],
+      admins: Array.isArray(data.admins) ? (data.admins as AdminStaffRow[]) : [],
     };
   } catch (error) {
     console.error('Could not load the shared admin directory', error);
@@ -55,17 +57,48 @@ export async function readAdminDirectory(): Promise<DirectoryList | null> {
 
 export async function updateAdminDirectory(
   phone: string | null | undefined,
-  patch: Partial<{ status: UserStatus; role: UserRole; isVerified: boolean }>,
+  patch: Partial<{ status: UserStatus }>,
 ) {
   const token = sessionStorage.getItem(TOKEN_KEY);
   if (!token || !phone) return;
   await post({ action: 'update', phone, patch }, token);
 }
 
+export async function listRemoteAdmins(): Promise<AdminStaffRow[] | null> {
+  const token = sessionStorage.getItem(TOKEN_KEY);
+  if (!token) return null;
+  try {
+    const data = await post({ action: 'list-admins' }, token);
+    return Array.isArray(data.admins) ? (data.admins as AdminStaffRow[]) : [];
+  } catch (error) {
+    console.error('Could not load staff admins', error);
+    return null;
+  }
+}
+
+export async function createRemoteAdmin(input: { phone: string; name?: string; password: string }) {
+  const token = sessionStorage.getItem(TOKEN_KEY);
+  if (!token) throw new Error('Sign in again to add an admin.');
+  const data = await post({ action: 'create-admin', ...input }, token);
+  return data.admin as AdminStaffRow;
+}
+
+export async function removeRemoteAdmin(input: { adminId: string; phone: string }) {
+  const token = sessionStorage.getItem(TOKEN_KEY);
+  if (!token) throw new Error('Sign in again to remove an admin.');
+  await post({ action: 'remove-admin', ...input }, token);
+}
+
+export async function resetRemoteAdminPassword(input: { adminId: string; phone: string; password: string }) {
+  const token = sessionStorage.getItem(TOKEN_KEY);
+  if (!token) throw new Error('Sign in again to reset a password.');
+  await post({ action: 'reset-admin-password', ...input }, token);
+}
+
 export function mergeAdminUsers(local: AdminUserRow[], remote: AdminUserRow[], query = '') {
   const byPhone = new Map<string, AdminUserRow>();
   for (const row of remote) {
-    if (row.phone) byPhone.set(row.phone, row);
+    if (row.phone) byPhone.set(row.phone, { ...row, role: 'user' });
   }
   for (const row of local) {
     if (!row.phone) continue;
@@ -77,6 +110,7 @@ export function mergeAdminUsers(local: AdminUserRow[], remote: AdminUserRow[], q
     byPhone.set(row.phone, {
       ...shared,
       ...row,
+      role: 'user',
       parentName: row.parentName || shared.parentName,
       petName: row.petName || shared.petName,
       neighborhood: row.neighborhood || shared.neighborhood,
@@ -92,6 +126,14 @@ export function mergeAdminUsers(local: AdminUserRow[], remote: AdminUserRow[], q
         u.petName?.toLowerCase().includes(q),
     )
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export function mergeAdminStaff(local: AdminStaffRow[], remote: AdminStaffRow[]) {
+  const byPhone = new Map<string, AdminStaffRow>();
+  for (const row of [...remote, ...local]) byPhone.set(row.phone, row);
+  return [...byPhone.values()].sort(
+    (a, b) => Number(Boolean(b.isPrimary)) - Number(Boolean(a.isPrimary)) || a.createdAt.localeCompare(b.createdAt),
+  );
 }
 
 export function mergeDeletedUsers(local: DeletedAccountRow[], remote: DeletedAccountRow[]) {

@@ -8,10 +8,15 @@ import {
 } from './adminHealth';
 import { demoApi } from './demoStore';
 import {
+  createRemoteAdmin,
+  listRemoteAdmins,
   loginAdminDirectory,
+  mergeAdminStaff,
   mergeAdminUsers,
   mergeDeletedUsers,
   readAdminDirectory,
+  removeRemoteAdmin,
+  resetRemoteAdminPassword,
   syncAdminDirectory,
   updateAdminDirectory,
 } from './adminDirectory';
@@ -20,6 +25,7 @@ import { supabase } from './supabase';
 import { friendlyPhotoError, optimizeImageForWeb } from './imageOptimize';
 import { storageRef } from './photoStore';
 import type {
+  AdminStaffRow,
   AdminStats,
   AdminUserRow,
   DeletedAccountRow,
@@ -34,7 +40,6 @@ import type {
   SwipeAction,
   TrainingLevel,
   UserProfile,
-  UserRole,
   UserStatus,
 } from '../types';
 
@@ -98,7 +103,6 @@ async function loadSupabaseUser(): Promise<UserProfile | null> {
     setupComplete: profile.onboarding_step === 'done',
     onboardingStep: profile.onboarding_step,
     notificationsEnabled: profile.notifications_enabled,
-    isVerified: profile.is_verified,
     dog: pet
       ? {
           id: pet.id,
@@ -723,7 +727,7 @@ const supabaseApi = {
     ] = await Promise.all([
       supabase
         .from('profiles')
-        .select('id, status, is_verified, onboarding_step, neighborhood, created_at')
+        .select('id, status, onboarding_step, neighborhood, created_at')
         .or('is_seed.is.null,is_seed.eq.false')
         .order('created_at', { ascending: false })
         .limit(5000),
@@ -768,7 +772,6 @@ const supabaseApi = {
       activeUsers: profiles.filter((u) => u.status === 'active').length,
       suspendedUsers: profiles.filter((u) => u.status === 'suspended').length,
       bannedUsers: profiles.filter((u) => u.status === 'banned').length,
-      verifiedUsers: profiles.filter((u) => u.is_verified).length,
       newUsers7d: profiles.filter((u) => u.created_at >= since7d).length,
       newUsers30d: profiles.filter((u) => u.created_at >= since30d).length,
       onboarding: countByOnboarding(profiles.map((u) => u.onboarding_step as OnboardingStep)),
@@ -844,7 +847,6 @@ const supabaseApi = {
         neighborhood: p.neighborhood,
         city: p.city,
         onboardingStep: p.onboarding_step,
-        isVerified: p.is_verified,
         createdAt: p.created_at,
         petName: pet?.name,
         parentName: parent?.name,
@@ -853,18 +855,29 @@ const supabaseApi = {
     return rows;
   },
 
-  async adminUpdateUser(
-    userId: string,
-    patch: Partial<{ status: UserStatus; role: UserRole; isVerified: boolean }>
-  ) {
+  async adminUpdateUser(userId: string, patch: Partial<{ status: UserStatus }>) {
     if (!supabase) return;
     const dbPatch: Record<string, unknown> = {};
     if (patch.status) dbPatch.status = patch.status;
-    if (patch.role) dbPatch.role = patch.role;
-    if (patch.isVerified !== undefined) dbPatch.is_verified = patch.isVerified;
     const { error } = await supabase.from('profiles').update(dbPatch).eq('id', userId);
     if (error) throw error;
     await this.track('admin_user_action', { target: userId, ...patch });
+  },
+
+  async adminListStaff(): Promise<AdminStaffRow[]> {
+    return [];
+  },
+
+  async adminCreateStaff(_input: { phone: string; name?: string; password: string }): Promise<AdminStaffRow> {
+    throw new Error('Staff admin management is available in demo mode');
+  },
+
+  async adminRemoveStaff(_adminId: string) {
+    throw new Error('Staff admin management is available in demo mode');
+  },
+
+  async adminResetStaffPassword(_adminId: string, _password: string) {
+    throw new Error('Staff admin management is available in demo mode');
   },
 
   async adminReports(): Promise<ReportRow[]> {
@@ -931,6 +944,23 @@ const supabaseApi = {
 const demoAdminApi = {
   ...demoApi,
   async loginAdmin(phone: string, password: string) {
+    // Prefer shared directory so staff created on another device can sign in here.
+    try {
+      await loginAdminDirectory(phone, password);
+      const remote = await listRemoteAdmins();
+      const normalized = `+91${phone.replace(/\D/g, '').slice(-10)}`;
+      const match = remote?.find((a) => a.phone === normalized);
+      const profile = await demoApi.claimStaffSession(phone, password, { name: match?.name ?? null });
+      await syncAdminDirectory();
+      return profile;
+    } catch (remoteError) {
+      const message = remoteError instanceof Error ? remoteError.message : '';
+      // Directory answered with a firm reject — do not unlock via a stale local copy.
+      if (/invalid admin phone or password/i.test(message)) {
+        throw remoteError instanceof Error ? remoteError : new Error(message);
+      }
+      console.error('Shared admin directory login unavailable, trying local staff list', remoteError);
+    }
     const profile = await demoApi.loginAdmin(phone, password);
     try {
       await loginAdminDirectory(phone, password);
@@ -983,10 +1013,7 @@ const demoAdminApi = {
     if (!remote) return local;
     return mergeDeletedUsers(local, remote.deleted);
   },
-  async adminUpdateUser(
-    userId: string,
-    patch: Partial<{ status: UserStatus; role: UserRole; isVerified: boolean }>,
-  ) {
+  async adminUpdateUser(userId: string, patch: Partial<{ status: UserStatus }>) {
     const local = await demoApi.adminUsers();
     const match = local.find((row) => row.id === userId);
     if (match) await demoApi.adminUpdateUser(userId, patch);
@@ -994,6 +1021,69 @@ const demoAdminApi = {
     const phone = match?.phone ?? remote?.accounts.find((row) => row.id === userId)?.phone;
     await updateAdminDirectory(phone, patch);
     if (match) await syncAdminDirectory();
+  },
+  async adminListStaff() {
+    const local = await demoApi.adminListStaff();
+    const remote = await listRemoteAdmins();
+    if (!remote) return local;
+    const remotePhones = new Set(remote.map((a) => a.phone));
+    for (const row of local) {
+      if (!row.isPrimary && !remotePhones.has(row.phone)) {
+        try {
+          await demoApi.adminRemoveStaffByPhone(row.phone);
+        } catch {
+          /* ignore prune errors */
+        }
+      }
+    }
+    const pruned = await demoApi.adminListStaff();
+    return mergeAdminStaff(pruned, remote);
+  },
+  async adminCreateStaff(input: { phone: string; name?: string; password: string }) {
+    // Shared directory first so other devices can sign in immediately.
+    try {
+      await createRemoteAdmin(input);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/already an admin|parent account|limit reached|required/i.test(message)) throw error;
+      console.error('Could not sync new admin to shared directory', error);
+    }
+    return demoApi.adminCreateStaff(input);
+  },
+  async adminRemoveStaff(adminId: string) {
+    const local = await demoApi.adminListStaff();
+    const remote = (await listRemoteAdmins()) ?? [];
+    const row =
+      local.find((a) => a.id === adminId) ||
+      remote.find((a) => a.id === adminId) ||
+      mergeAdminStaff(local, remote).find((a) => a.id === adminId);
+    if (!row) throw new Error('Admin not found');
+    if (row.isPrimary) throw new Error('Cannot remove the primary admin');
+    try {
+      await demoApi.adminRemoveStaffByPhone(row.phone);
+    } catch (error) {
+      if (!(error instanceof Error && error.message === 'Admin not found')) throw error;
+    }
+    try {
+      await removeRemoteAdmin({ adminId: row.id, phone: row.phone });
+    } catch (error) {
+      console.error('Could not sync admin removal', error);
+    }
+  },
+  async adminResetStaffPassword(adminId: string, password: string) {
+    const local = await demoApi.adminListStaff();
+    const remote = (await listRemoteAdmins()) ?? [];
+    const row =
+      local.find((a) => a.id === adminId) ||
+      remote.find((a) => a.id === adminId) ||
+      mergeAdminStaff(local, remote).find((a) => a.id === adminId);
+    if (!row) throw new Error('Admin not found');
+    await demoApi.adminResetStaffPasswordByPhone(row.phone, password);
+    try {
+      await resetRemoteAdminPassword({ adminId: row.id, phone: row.phone, password });
+    } catch (error) {
+      console.error('Could not sync admin password reset', error);
+    }
   },
 };
 
