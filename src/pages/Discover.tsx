@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
-import { Search, X, Heart, Star, Bookmark } from 'lucide-react';
+import { Filter, X, Heart, Star, Bookmark } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import SwipeCard from '../components/SwipeCard';
 import DogProfileSheet from '../components/DogProfileSheet';
@@ -92,9 +92,9 @@ export default function Discover() {
                 void track('discover_search_tap');
                 setShowFilters(true);
               }}
-              aria-label="Search and filters"
+              aria-label="Filters"
             >
-              <Search size={20} />
+              <Filter size={20} />
             </button>
             <button
               className="header-profile-btn"
