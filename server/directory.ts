@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import { hostPhoto, hostPhotos } from './photos.js';
 
 export interface DirectoryAccount {
   id: string;
@@ -135,7 +136,48 @@ async function readRemoteState(): Promise<DirectoryState> {
   return normalizeState((await response.json()) as Partial<DirectoryState>);
 }
 
+function stripInlinePhotoData(value: unknown): unknown {
+  if (typeof value === 'string') {
+    if (value.startsWith('data:')) return '';
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(stripInlinePhotoData).filter((item) => item !== '');
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = stripInlinePhotoData(nested);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Keep the shared directory under Mantle's size ceiling. */
+function compactState(state: DirectoryState) {
+  pruneSessions(state);
+  state.deleted = (state.deleted || []).slice(0, 300);
+  for (const account of Object.values(state.accounts)) {
+    if (!account.profile) continue;
+    account.profile = stripInlinePhotoData(account.profile) as Record<string, unknown>;
+    const pet =
+      account.profile.pet && typeof account.profile.pet === 'object'
+        ? (account.profile.pet as Record<string, unknown>)
+        : null;
+    if (pet && Array.isArray(pet.photos)) {
+      pet.photos = pet.photos.filter((p) => typeof p === 'string' && /^https:\/\//i.test(p)).slice(0, 6);
+    }
+    const parent =
+      account.profile.parent && typeof account.profile.parent === 'object'
+        ? (account.profile.parent as Record<string, unknown>)
+        : null;
+    if (parent && typeof parent.photo === 'string' && !/^https:\/\//i.test(parent.photo)) {
+      delete parent.photo;
+    }
+  }
+}
+
 async function writeRemoteState(state: DirectoryState) {
+  compactState(state);
   const response = await fetch(`https://mantledb.sh/v2/${DIRECTORY_NAMESPACE}/state`, {
     method: 'POST',
     headers: {
@@ -144,7 +186,14 @@ async function writeRemoteState(state: DirectoryState) {
     },
     body: JSON.stringify(state),
   });
-  if (!response.ok) throw new Error('Could not save the shared account directory');
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(
+      detail
+        ? `Could not save the shared account directory (${response.status}): ${detail.slice(0, 180)}`
+        : 'Could not save the shared account directory',
+    );
+  }
 }
 
 /** Prefer Mantle shared store whenever possible so local `vercel dev` matches production. */
@@ -163,6 +212,7 @@ async function readState(): Promise<DirectoryState> {
 }
 
 async function writeState(state: DirectoryState) {
+  compactState(state);
   if (shouldUseRemoteDirectory()) {
     await writeRemoteState(state);
     return;
@@ -531,8 +581,44 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
       return;
     }
 
+    if (action === 'user-upload-photo') {
+      const token = tokenFrom(req);
+      const authed = await withLock(async () => {
+        const state = await readState();
+        const session = findUserSession(state, token);
+        if (!session?.phone || !state.accounts[session.phone]) return false;
+        await writeState(state);
+        return true;
+      });
+      if (!authed) {
+        json(res, 401, { error: 'Sign in again' });
+        return;
+      }
+      const source = typeof body.dataUrl === 'string' ? body.dataUrl : typeof body.photo === 'string' ? body.photo : '';
+      if (!source) {
+        json(res, 400, { error: 'Photo required' });
+        return;
+      }
+      const url = await hostPhoto(source);
+      json(res, 200, { url });
+      return;
+    }
+
     if (action === 'user-save-pet') {
       const token = tokenFrom(req);
+      const rawPhotos = Array.isArray(body.photos)
+        ? body.photos.filter((p): p is string => typeof p === 'string').slice(0, 6)
+        : [];
+      // Host photos outside the Mantle lock — data URLs cannot fit in directory state.
+      let hostedPhotos: string[] = [];
+      try {
+        hostedPhotos = await hostPhotos(rawPhotos);
+      } catch (error) {
+        json(res, 400, {
+          error: error instanceof Error ? error.message : 'Could not upload pet photos',
+        });
+        return;
+      }
       const saved = await withLock(async () => {
         const state = await readState();
         const session = findUserSession(state, token);
@@ -540,9 +626,6 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
         const account = state.accounts[session.phone];
         if (!account) return 'auth' as const;
         const profile = publicProfile(account);
-        const photos = Array.isArray(body.photos)
-          ? body.photos.filter((p): p is string => typeof p === 'string').slice(0, 6).map((p) => p.slice(0, 1_500_000))
-          : [];
         const existingPet =
           profile.pet && typeof profile.pet === 'object' ? (profile.pet as Record<string, unknown>) : {};
         profile.pet = {
@@ -560,7 +643,7 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
           purposes: Array.isArray(body.purposes)
             ? body.purposes.filter((t): t is string => typeof t === 'string').slice(0, 8).map((t) => clip(t, 40))
             : [],
-          photos,
+          photos: hostedPhotos,
         };
         profile.onboardingStep = 'parent';
         touchAccount(account, profile);
@@ -577,6 +660,17 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
 
     if (action === 'user-save-parent') {
       const token = tokenFrom(req);
+      let hostedPhoto: string | undefined;
+      if (typeof body.photo === 'string' && body.photo.trim()) {
+        try {
+          hostedPhoto = await hostPhoto(body.photo);
+        } catch (error) {
+          json(res, 400, {
+            error: error instanceof Error ? error.message : 'Could not upload profile photo',
+          });
+          return;
+        }
+      }
       const saved = await withLock(async () => {
         const state = await readState();
         const session = findUserSession(state, token);
@@ -584,12 +678,6 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
         const account = state.accounts[session.phone];
         if (!account) return 'auth' as const;
         const profile = publicProfile(account);
-        const photo =
-          typeof body.photo === 'string' && body.photo.startsWith('data:')
-            ? body.photo.slice(0, 1_500_000)
-            : typeof body.photo === 'string'
-              ? clip(body.photo, 500)
-              : undefined;
         profile.parent = {
           name: clip(body.name, 80),
           age: Number(body.age) || 0,
@@ -598,7 +686,7 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
             ? body.interests.filter((t): t is string => typeof t === 'string').slice(0, 12).map((t) => clip(t, 40))
             : [],
           bio: clip(body.bio, 500),
-          ...(photo ? { photo } : {}),
+          ...(hostedPhoto ? { photo: hostedPhoto } : {}),
         };
         profile.neighborhood = clip(body.neighborhood, 80) || 'Mumbai';
         if (typeof body.latitude === 'number') profile.latitude = body.latitude;
