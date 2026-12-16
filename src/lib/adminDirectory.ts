@@ -143,7 +143,22 @@ export function mergeAdminStaff(local: AdminStaffRow[], remote: AdminStaffRow[])
 }
 
 export function mergeDeletedUsers(local: DeletedAccountRow[], remote: DeletedAccountRow[]) {
-  const byId = new Map<string, DeletedAccountRow>();
-  for (const row of [...remote, ...local]) byId.set(row.id, row);
-  return [...byId.values()].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+  const byKey = new Map<string, DeletedAccountRow>();
+  for (const row of [...remote, ...local]) {
+    const key = row.phone || row.id;
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, row);
+      continue;
+    }
+    byKey.set(key, {
+      ...(row.deletedAt >= prev.deletedAt ? row : prev),
+      parentName: row.parentName || prev.parentName,
+      petName: row.petName || prev.petName,
+      email: row.email || prev.email,
+      reason: row.reason || prev.reason,
+      details: row.details || prev.details,
+    });
+  }
+  return [...byKey.values()].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
 }

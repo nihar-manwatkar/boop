@@ -389,19 +389,19 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
         if (!sessionOk(state, token)) return 'auth' as const;
         if (!phone || state.admins[phone]) return 'missing' as const;
         const account = state.accounts[phone];
-        const row = {
-          id: `del_${randomBytes(6).toString('hex')}`,
-          userId: account?.id || phone,
-          phone,
-          email: account?.email ?? null,
-          parentName: account?.parentName ?? null,
-          petName: account?.petName ?? null,
-          reason,
-          details: null as string | null,
-          deletedAt: new Date().toISOString(),
-        };
-        if (!state.deleted.some((item) => item.phone === phone && item.reason === reason)) {
-          state.deleted.unshift(row);
+        const alreadyLogged = state.deleted.some((item) => item.phone === phone);
+        if (!alreadyLogged) {
+          state.deleted.unshift({
+            id: `del_${randomBytes(6).toString('hex')}`,
+            userId: account?.id || phone,
+            phone,
+            email: account?.email ?? null,
+            parentName: account?.parentName ?? null,
+            petName: account?.petName ?? null,
+            reason,
+            details: null,
+            deletedAt: new Date().toISOString(),
+          });
           state.deleted = state.deleted.slice(0, MAX_DELETED);
         }
         if (account) delete state.accounts[phone];
