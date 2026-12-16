@@ -1,11 +1,6 @@
 import { TEST_COHORT } from '../data/testCohort';
 import { friendlyPhotoError, optimizeImageForWeb } from './imageOptimize';
-import {
-  materializeSyncedPhotos,
-  persistDataUrlLocally,
-  photoToDataUrl,
-  storeOptimizedPhotoLocally,
-} from './photoStore';
+import { photoToDataUrl } from './photoStore';
 import {
   buildDailySeries,
   countByOnboarding,
@@ -35,8 +30,9 @@ import type {
   UserStatus,
 } from '../types';
 
-/** Bumped so old 18-dog frontend dumps are cleared on next load. */
-const STORAGE_KEY = 'boop-demo-v2';
+/** Bumped to drop legacy localStorage user dumps (accounts live on the server). */
+const STORAGE_KEY = 'boop-demo-v3';
+const LEGACY_STORAGE_KEYS = ['boop-demo-v2', 'boop-demo'];
 export const PRIMARY_ADMIN_PHONE = '+919999999999';
 
 interface StaffAdmin {
@@ -110,27 +106,43 @@ interface DemoState {
   deletedAccounts: DeletedAccountRow[];
 }
 
+/** Real parent accounts for this tab only — never written to localStorage/IndexedDB. */
+const runtimeUsers: Record<string, DemoUser> = {};
+let runtimeSessionUserId: string | null = null;
+
+function isDeviceLocalUser(user: DemoUser) {
+  return Boolean(user.isTestCohort || user.isStaffAdmin);
+}
+
 async function compactDemoPhoto(photo: string) {
-  if (photo.startsWith('data:')) return persistDataUrlLocally(photo);
-  return photo;
+  // Keep photos as data URLs in memory/server — do not park user photos in IndexedDB.
+  if (photo.startsWith('data:')) return photo;
+  const encoded = await photoToDataUrl(photo);
+  return encoded || photo;
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error ?? new Error('Could not encode photo'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function clearLegacyUserStorage() {
+  try {
+    for (const key of LEGACY_STORAGE_KEYS) localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
 }
 
 function uid(prefix = 'id') {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
 }
 
-function load(): DemoState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as DemoState;
-      if (!parsed.deletedAccounts) parsed.deletedAccounts = [];
-      if (!parsed.admins) parsed.admins = {};
-      return parsed;
-    }
-  } catch {
-    /* ignore */
-  }
+function emptyDemoState(): DemoState {
   return {
     sessionUserId: null,
     pendingOtp: null,
@@ -147,9 +159,61 @@ function load(): DemoState {
   };
 }
 
-function save(state: DemoState) {
+function load(): DemoState {
+  clearLegacyUserStorage();
+  let state = emptyDemoState();
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as DemoState;
+      if (!parsed.deletedAccounts) parsed.deletedAccounts = [];
+      if (!parsed.admins) parsed.admins = {};
+      // Drop any parent accounts that were ever written to this browser.
+      const users: Record<string, DemoUser> = {};
+      for (const [id, user] of Object.entries(parsed.users ?? {})) {
+        if (isDeviceLocalUser(user)) users[id] = user;
+      }
+      parsed.users = users;
+      const sessionUser = parsed.sessionUserId ? users[parsed.sessionUserId] : null;
+      if (!sessionUser || !isDeviceLocalUser(sessionUser)) parsed.sessionUserId = null;
+      parsed.pendingOtp = null;
+      state = parsed;
+    }
+  } catch {
+    /* ignore */
+  }
+  for (const [id, user] of Object.entries(runtimeUsers)) {
+    state.users[id] = structuredClone(user);
+  }
+  if (runtimeSessionUserId && state.users[runtimeSessionUserId]) {
+    state.sessionUserId = runtimeSessionUserId;
+  }
+  return state;
+}
+
+function save(state: DemoState) {
+  // Keep real parent accounts in memory for this tab; never persist them.
+  for (const id of Object.keys(runtimeUsers)) {
+    if (!state.users[id] || isDeviceLocalUser(state.users[id])) delete runtimeUsers[id];
+  }
+  for (const [id, user] of Object.entries(state.users)) {
+    if (!isDeviceLocalUser(user)) runtimeUsers[id] = structuredClone(user);
+  }
+  runtimeSessionUserId = state.sessionUserId;
+
+  const persist = structuredClone(state);
+  persist.pendingOtp = null;
+  persist.users = {};
+  for (const [id, user] of Object.entries(state.users)) {
+    if (isDeviceLocalUser(user)) persist.users[id] = structuredClone(user);
+  }
+  const sessionUser = state.sessionUserId ? state.users[state.sessionUserId] : null;
+  persist.sessionUserId = sessionUser && isDeviceLocalUser(sessionUser) ? sessionUser.id : null;
+  // Local delete audit is unused once accounts live on the server.
+  persist.deletedAccounts = [];
+
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(persist));
   } catch (error) {
     const name = error instanceof DOMException ? error.name : '';
     const message = error instanceof Error ? error.message : '';
@@ -551,73 +615,12 @@ export const demoApi = {
   },
 
   async directorySnapshot() {
-    const state = load();
-    const now = new Date().toISOString();
-    // Always publish real parent accounts (never staff admins). Include the signed-in
-    // user even mid-onboarding so they appear in live admin Users immediately.
-    const accounts = Object.values(state.users).filter((u) => {
-      if (u.isStaffAdmin || u.role === 'admin') return false;
-      if (u.id === state.sessionUserId) return true;
-      return !u.isTestCohort;
-    });
-
-    const serialized = [];
-    for (const u of accounts) {
-      const petPhotos = u.pet?.photos?.length
-        ? (await Promise.all(u.pet.photos.map((p) => photoToDataUrl(p)))).filter(Boolean)
-        : [];
-      const parentPhoto = u.parent?.photo ? await photoToDataUrl(u.parent.photo) : undefined;
-      const profile = {
-        id: u.id,
-        phone: u.phone,
-        email: u.email ?? null,
-        role: 'user' as const,
-        status: u.status,
-        city: u.city,
-        neighborhood: u.neighborhood ?? null,
-        onboardingStep: u.onboardingStep,
-        notificationsEnabled: u.notificationsEnabled,
-        createdAt: u.createdAt,
-        pet: u.pet
-          ? {
-              ...u.pet,
-              photos: petPhotos.length ? petPhotos : u.pet.photos,
-            }
-          : undefined,
-        parent: u.parent
-          ? {
-              ...u.parent,
-              photo: parentPhoto || u.parent.photo,
-            }
-          : undefined,
-        prefs: u.prefs,
-      };
-      serialized.push({
-        id: u.id,
-        phone: u.phone,
-        email: u.email ?? null,
-        role: 'user' as const,
-        status: u.status,
-        neighborhood: u.neighborhood ?? null,
-        city: u.city,
-        onboardingStep: u.onboardingStep,
-        createdAt: u.createdAt,
-        updatedAt: now,
-        petName: u.pet?.name,
-        parentName: u.parent?.name,
-        profile,
-      });
-    }
-
-    return {
-      accounts: serialized,
-      // Only push deletes that happened on this device in this session context.
-      // Live accounts map is source of truth; deleted is an audit log.
-      deleted: state.deletedAccounts ?? [],
-    };
+    // Parent accounts are owned by the server directory — browsers never push them.
+    return { accounts: [], deleted: [] };
   },
 
-  async hydrateFromRemoteProfile(profile: Record<string, unknown>): Promise<UserProfile> {
+  /** Mirror a server account into tab memory for feed/swipes (not localStorage). */
+  applyServerProfile(profile: Record<string, unknown>, options?: { setSession?: boolean }): UserProfile {
     const state = load();
     ensureStaffAdmins(state);
     const phone = String(profile.phone || '');
@@ -625,16 +628,12 @@ export const demoApi = {
 
     const petIn = (profile.pet as DemoUser['pet'] | undefined) ?? undefined;
     const parentIn = (profile.parent as DemoUser['parent'] | undefined) ?? undefined;
-    const petPhotos = petIn?.photos?.length ? await materializeSyncedPhotos(petIn.photos) : [];
-    const parentPhoto = parentIn?.photo
-      ? (await materializeSyncedPhotos([parentIn.photo]))[0]
-      : undefined;
-
     const id = String(profile.id || uid('user'));
-    // Drop any stale local shell for this phone so we don't end up with duplicates.
+
     for (const [key, existing] of Object.entries(state.users)) {
-      if (existing.phone === phone && !existing.isStaffAdmin && key !== id) {
+      if (existing.phone === phone && !existing.isStaffAdmin && !existing.isTestCohort && key !== id) {
         delete state.users[key];
+        delete runtimeUsers[key];
       }
     }
 
@@ -652,30 +651,49 @@ export const demoApi = {
       pet: petIn
         ? {
             ...petIn,
-            photos: petPhotos.length ? petPhotos : petIn.photos || [],
+            photos: Array.isArray(petIn.photos) ? petIn.photos : [],
           }
         : undefined,
       parent: parentIn
         ? {
             ...parentIn,
-            photo: parentPhoto || parentIn.photo,
             interests: parentIn.interests || [],
           }
         : undefined,
       prefs: (profile.prefs as Filters | undefined) || undefined,
     };
 
+    if (typeof (profile as { latitude?: number }).latitude === 'number') {
+      (user as DemoUser & { latitude?: number }).latitude = (profile as { latitude: number }).latitude;
+    }
+    if (typeof (profile as { longitude?: number }).longitude === 'number') {
+      (user as DemoUser & { longitude?: number }).longitude = (profile as { longitude: number }).longitude;
+    }
+
     state.users[id] = user;
-    state.sessionUserId = id;
-    state.pendingOtp = null;
-    state.events.push({
-      eventName: 'account_restored',
-      userId: id,
-      properties: { phone, source: 'shared_directory' },
-      createdAt: new Date().toISOString(),
-    });
+    if (options?.setSession !== false) {
+      state.sessionUserId = id;
+      state.pendingOtp = null;
+    }
     save(state);
     return toUserProfile(user);
+  },
+
+  /** @deprecated Prefer applyServerProfile — kept for older call sites. */
+  async hydrateFromRemoteProfile(profile: Record<string, unknown>): Promise<UserProfile> {
+    return this.applyServerProfile(profile, { setSession: true });
+  },
+
+  importDiscoverProfiles(profiles: Record<string, unknown>[], excludeUserId?: string) {
+    for (const profile of profiles) {
+      const phone = String(profile.phone || '');
+      const id = String(profile.id || '');
+      if (!phone || !id) continue;
+      if (excludeUserId && id === excludeUserId) continue;
+      const existing = Object.values(load().users).find((u) => u.phone === phone);
+      if (existing?.isTestCohort) continue;
+      this.applyServerProfile(profile, { setSession: false });
+    }
   },
 
   async adminDeletedUsers(): Promise<DeletedAccountRow[]> {
@@ -1430,7 +1448,7 @@ export const demoApi = {
   async uploadPhoto(file: File): Promise<string> {
     try {
       const optimized = await optimizeImageForWeb(file);
-      const ref = await storeOptimizedPhotoLocally(optimized.blob);
+      const dataUrl = await blobToDataUrl(optimized.blob);
       const state = load();
       state.events.push({
         eventName: 'photo_upload_success',
@@ -1440,12 +1458,12 @@ export const demoApi = {
           compressedBytes: optimized.compressedBytes,
           width: optimized.width,
           height: optimized.height,
-          storage: 'local',
+          storage: 'memory',
         },
         createdAt: new Date().toISOString(),
       });
       save(state);
-      return ref;
+      return dataUrl;
     } catch (error) {
       throw new Error(friendlyPhotoError(error));
     }
