@@ -8,15 +8,17 @@ import {
 } from './adminHealth';
 import { demoApi } from './demoStore';
 import {
+  clearAdminDirectorySession,
   createRemoteAdmin,
   deleteRemoteAccount,
+  hasAdminDirectorySession,
   listRemoteAdmins,
   loginAdminDirectory,
   mergeAdminStaff,
   mergeAdminUsers,
   mergeDeletedUsers,
-  readAdminDirectory,
   removeRemoteAdmin,
+  requireAdminDirectory,
   resetRemoteAdminPassword,
   syncAdminDirectory,
   updateAdminDirectory,
@@ -949,66 +951,81 @@ const supabaseApi = {
 const demoAdminApi = {
   ...demoApi,
   async loginAdmin(phone: string, password: string) {
-    // Prefer shared directory so staff created on another device can sign in here.
+    clearAdminDirectorySession();
+    // Shared directory session is required so Users shows live signups from every device.
     try {
       await loginAdminDirectory(phone, password);
       const remote = await listRemoteAdmins();
       const normalized = `+91${phone.replace(/\D/g, '').slice(-10)}`;
       const match = remote?.find((a) => a.phone === normalized);
       const profile = await demoApi.claimStaffSession(phone, password, { name: match?.name ?? null });
-      await syncAdminDirectory();
+      await syncAdminDirectory({ critical: false });
+      if (!hasAdminDirectorySession()) {
+        throw new Error('Could not open the shared user directory. Try again.');
+      }
       return profile;
     } catch (remoteError) {
       const message = remoteError instanceof Error ? remoteError.message : '';
-      // Directory answered with a firm reject — do not unlock via a stale local copy.
       if (/invalid admin phone or password/i.test(message)) {
         throw remoteError instanceof Error ? remoteError : new Error(message);
       }
       console.error('Shared admin directory login unavailable, trying local staff list', remoteError);
     }
+
     const profile = await demoApi.loginAdmin(phone, password);
     try {
       await loginAdminDirectory(phone, password);
     } catch (error) {
-      console.error('Could not open the shared admin directory', error);
+      clearAdminDirectorySession();
+      throw new Error(
+        error instanceof Error
+          ? `Signed in locally, but shared users are unavailable (${error.message}). Check your connection and try again.`
+          : 'Signed in locally, but shared users are unavailable. Check your connection and try again.',
+      );
     }
-    await syncAdminDirectory();
+    await syncAdminDirectory({ critical: false });
     return profile;
+  },
+  async logout() {
+    clearAdminDirectorySession();
+    return demoApi.logout();
   },
   async verifyOtp(phone: string, code: string) {
     const profile = await demoApi.verifyOtp(phone, code);
-    await syncAdminDirectory();
+    // Critical: live admin Users depends on this shared write.
+    await syncAdminDirectory({ critical: true });
     return profile;
   },
   async savePet(data: Parameters<typeof demoApi.savePet>[0]) {
     const profile = await demoApi.savePet(data);
-    await syncAdminDirectory();
+    await syncAdminDirectory({ critical: true });
     return profile;
   },
   async saveParent(data: Parameters<typeof demoApi.saveParent>[0]) {
     const profile = await demoApi.saveParent(data);
-    await syncAdminDirectory();
+    await syncAdminDirectory({ critical: true });
     return profile;
   },
   async savePrefs(data: Parameters<typeof demoApi.savePrefs>[0]) {
     const profile = await demoApi.savePrefs(data);
-    await syncAdminDirectory();
+    await syncAdminDirectory({ critical: true });
     return profile;
   },
   async deleteAccount(reason: string, details?: string) {
     await demoApi.deleteAccount(reason, details);
-    await syncAdminDirectory();
+    await syncAdminDirectory({ critical: true });
   },
   async getCurrentUser() {
     const profile = await demoApi.getCurrentUser();
-    if (profile) await syncAdminDirectory();
+    if (profile && profile.role !== 'admin') {
+      await syncAdminDirectory({ critical: false });
+    }
     return profile;
   },
   async adminUsers(query = '') {
-    await syncAdminDirectory();
+    await syncAdminDirectory({ critical: false });
+    const remote = await requireAdminDirectory();
     const local = await demoApi.adminUsers(query);
-    const remote = await readAdminDirectory();
-    if (!remote) return local;
     const deletedPhones = new Set(
       remote.deleted.map((row) => row.phone).filter((phone): phone is string => Boolean(phone)),
     );
@@ -1016,38 +1033,36 @@ const demoAdminApi = {
     return mergeAdminUsers(local, accounts, query).filter((row) => !row.phone || !deletedPhones.has(row.phone));
   },
   async adminDeletedUsers() {
-    await syncAdminDirectory();
+    await syncAdminDirectory({ critical: false });
+    const remote = await requireAdminDirectory();
     const local = await demoApi.adminDeletedUsers();
-    const remote = await readAdminDirectory();
-    if (!remote) return local;
     return mergeDeletedUsers(local, remote.deleted);
   },
   async adminUpdateUser(userId: string, patch: Partial<{ status: UserStatus }>) {
     const local = await demoApi.adminUsers();
-    const match = local.find((row) => row.id === userId);
-    if (match) await demoApi.adminUpdateUser(userId, patch);
-    const remote = match ? null : await readAdminDirectory();
-    const phone = match?.phone ?? remote?.accounts.find((row) => row.id === userId)?.phone;
-    await updateAdminDirectory(phone, patch);
-    if (match) await syncAdminDirectory();
+    const remote = await requireAdminDirectory();
+    const match =
+      local.find((row) => row.id === userId) || remote.accounts.find((row) => row.id === userId) || null;
+    if (!match) throw new Error('User not found');
+    if (local.some((row) => row.id === userId)) {
+      await demoApi.adminUpdateUser(userId, patch);
+    }
+    await updateAdminDirectory(match.phone, patch);
+    await syncAdminDirectory({ critical: false });
   },
   async adminDeleteUser(userId: string) {
     const local = await demoApi.adminUsers();
-    const remote = await readAdminDirectory();
+    const remote = await requireAdminDirectory();
     const match =
       local.find((row) => row.id === userId) ||
-      remote?.accounts.find((row) => row.id === userId) ||
+      remote.accounts.find((row) => row.id === userId) ||
       null;
     if (!match) throw new Error('User not found');
     if (local.some((row) => row.id === userId)) {
       await demoApi.adminDeleteUser(userId);
     }
-    try {
-      await deleteRemoteAccount(match.phone, 'Deleted by admin');
-    } catch (error) {
-      console.error('Could not sync user deletion', error);
-    }
-    await syncAdminDirectory();
+    await deleteRemoteAccount(match.phone, 'Deleted by admin');
+    await syncAdminDirectory({ critical: false });
   },
   async adminListStaff() {
     const local = await demoApi.adminListStaff();

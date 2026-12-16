@@ -541,23 +541,28 @@ export const demoApi = {
   async directorySnapshot() {
     const state = load();
     const now = new Date().toISOString();
+    // Always publish real parent accounts (never staff admins). Include the signed-in
+    // user even mid-onboarding so they appear in live admin Users immediately.
+    const accounts = Object.values(state.users).filter((u) => {
+      if (u.isStaffAdmin || u.role === 'admin') return false;
+      if (u.id === state.sessionUserId) return true;
+      return !u.isTestCohort;
+    });
     return {
-      accounts: Object.values(state.users)
-        .filter((u) => !u.isTestCohort && u.role !== 'admin')
-        .map((u) => ({
-          id: u.id,
-          phone: u.phone,
-          email: u.email ?? null,
-          role: u.role,
-          status: u.status,
-          neighborhood: u.neighborhood ?? null,
-          city: u.city,
-          onboardingStep: u.onboardingStep,
-          createdAt: u.createdAt,
-          updatedAt: now,
-          petName: u.pet?.name,
-          parentName: u.parent?.name,
-        })),
+      accounts: accounts.map((u) => ({
+        id: u.id,
+        phone: u.phone,
+        email: u.email ?? null,
+        role: 'user' as const,
+        status: u.status,
+        neighborhood: u.neighborhood ?? null,
+        city: u.city,
+        onboardingStep: u.onboardingStep,
+        createdAt: u.createdAt,
+        updatedAt: now,
+        petName: u.pet?.name,
+        parentName: u.parent?.name,
+      })),
       deleted: state.deletedAccounts ?? [],
     };
   },

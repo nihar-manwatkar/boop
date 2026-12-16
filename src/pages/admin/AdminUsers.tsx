@@ -58,7 +58,10 @@ export default function AdminUsers() {
   return (
     <div>
       <h1>Users</h1>
-      <p className="admin-sub">Search, suspend, ban, or delete accounts.</p>
+      <p className="admin-sub">
+        Live signups from every device appear here via the shared directory. Search, suspend, ban, or delete
+        accounts.
+      </p>
       {error && <div className="error-banner">{error}</div>}
 
       <div className="admin-inline-stats" style={{ marginBottom: 16, borderTop: 'none', paddingTop: 0 }}>

@@ -37,7 +37,8 @@ export default function AdminLogin() {
         {error && <div className="error-banner">{error}</div>}
 
         <p className="admin-login-hint">
-          Staff admins sign in here directly — no Boop parent account needed. If your password is not set yet, the first login sets it (min 8 characters).
+          Staff admins sign in here directly — no Boop parent account needed. Use the live app at{' '}
+          <strong>boop-rho.vercel.app</strong>. The first login sets your password (min 8 characters).
         </p>
 
         <div className="form-group">

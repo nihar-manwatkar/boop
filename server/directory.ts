@@ -129,8 +129,13 @@ async function writeRemoteState(state: DirectoryState) {
   if (!response.ok) throw new Error('Could not save the shared account directory');
 }
 
+/** Prefer Mantle shared store whenever possible so local `vercel dev` matches production. */
+function shouldUseRemoteDirectory() {
+  return Boolean(process.env.VERCEL) || process.env.BOOP_DIRECTORY_REMOTE === '1';
+}
+
 async function readState(): Promise<DirectoryState> {
-  if (process.env.VERCEL) return readRemoteState();
+  if (shouldUseRemoteDirectory()) return readRemoteState();
   try {
     const raw = await readFile(storePath(), 'utf8');
     return normalizeState(JSON.parse(raw) as Partial<DirectoryState>);
@@ -140,7 +145,7 @@ async function readState(): Promise<DirectoryState> {
 }
 
 async function writeState(state: DirectoryState) {
-  if (process.env.VERCEL) {
+  if (shouldUseRemoteDirectory()) {
     await writeRemoteState(state);
     return;
   }
