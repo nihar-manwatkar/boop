@@ -312,6 +312,7 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
           if (!raw || typeof raw !== 'object') continue;
           const account = sanitizeAccount(raw as Record<string, unknown>);
           if (!account || state.admins[account.phone]) continue;
+          if (state.deleted.some((item) => item.phone === account.phone)) continue;
           const prev = state.accounts[account.phone];
           if (prev && prev.updatedAt > account.updatedAt) continue;
           if (!prev && Object.keys(state.accounts).length >= MAX_ACCOUNTS) continue;
@@ -376,6 +377,42 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
         return;
       }
       json(res, 200, { ok: updated === 'ok' });
+      return;
+    }
+
+    if (action === 'delete-account') {
+      const token = tokenFrom(req);
+      const phone = phoneOf(body.phone);
+      const reason = clip(body.reason, 120) || 'Deleted by admin';
+      const deleted = await withLock(async () => {
+        const state = await readState();
+        if (!sessionOk(state, token)) return 'auth' as const;
+        if (!phone || state.admins[phone]) return 'missing' as const;
+        const account = state.accounts[phone];
+        const row = {
+          id: `del_${randomBytes(6).toString('hex')}`,
+          userId: account?.id || phone,
+          phone,
+          email: account?.email ?? null,
+          parentName: account?.parentName ?? null,
+          petName: account?.petName ?? null,
+          reason,
+          details: null as string | null,
+          deletedAt: new Date().toISOString(),
+        };
+        if (!state.deleted.some((item) => item.phone === phone && item.reason === reason)) {
+          state.deleted.unshift(row);
+          state.deleted = state.deleted.slice(0, MAX_DELETED);
+        }
+        if (account) delete state.accounts[phone];
+        await writeState(state);
+        return 'ok' as const;
+      });
+      if (deleted === 'auth') {
+        json(res, 401, { error: 'Sign in again to delete this account.' });
+        return;
+      }
+      json(res, 200, { ok: deleted === 'ok' });
       return;
     }
 
@@ -469,7 +506,7 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
         return;
       }
       if (removed === 'primary') {
-        json(res, 400, { error: 'Cannot remove the primary admin' });
+        json(res, 400, { error: 'Cannot delete the primary admin' });
         return;
       }
       json(res, 200, { ok: removed === 'ok' });

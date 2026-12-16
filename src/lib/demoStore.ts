@@ -1089,6 +1089,49 @@ export const demoApi = {
     save(state);
   },
 
+  async adminDeleteUser(userId: string) {
+    const state = load();
+    ensureStaffAdmins(state);
+    const user = state.users[userId];
+    if (!user || user.isStaffAdmin || user.role === 'admin') throw new Error('User not found');
+
+    state.deletedAccounts.unshift({
+      id: uid('del'),
+      userId: user.id,
+      phone: user.phone,
+      email: user.email ?? null,
+      parentName: user.parent?.name ?? null,
+      petName: user.pet?.name ?? null,
+      reason: 'Deleted by admin',
+      details: null,
+      deletedAt: new Date().toISOString(),
+    });
+
+    const petId = user.pet?.id;
+    state.swipes = state.swipes.filter((s) => s.swiperId !== user.id && s.targetPetId !== petId);
+    const removedMatchIds = new Set(
+      state.matches
+        .filter((m) => m.userId === user.id || m.otherUserId === user.id)
+        .map((m) => m.id),
+    );
+    state.matches = state.matches.filter((m) => !removedMatchIds.has(m.id));
+    for (const matchId of removedMatchIds) delete state.messages[matchId];
+    state.notifications = state.notifications.filter((n) => (n as { userId?: string }).userId !== user.id);
+    state.blocks = state.blocks.filter((b) => b.blockerId !== user.id && b.blockedId !== user.id);
+    state.reports = state.reports.filter((r) => r.reporterId !== user.id && r.reportedId !== user.id);
+
+    delete state.users[user.id];
+    if (state.sessionUserId === user.id) state.sessionUserId = null;
+
+    state.events.push({
+      eventName: 'admin_user_deleted',
+      userId: state.sessionUserId ?? undefined,
+      properties: { target: userId, phone: user.phone },
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+  },
+
   async adminListStaff(): Promise<AdminStaffRow[]> {
     const state = load();
     ensureStaffAdmins(state);
@@ -1134,16 +1177,8 @@ export const demoApi = {
     ensureStaffAdmins(state);
     const admin = Object.values(state.admins).find((a) => a.id === adminId);
     if (!admin) throw new Error('Admin not found');
-    if (admin.isPrimary) throw new Error('Cannot remove the primary admin');
-    delete state.admins[admin.phone];
-    delete state.users[admin.id];
-    state.events.push({
-      eventName: 'admin_removed',
-      userId: state.sessionUserId ?? undefined,
-      properties: { phone: admin.phone },
-      createdAt: new Date().toISOString(),
-    });
-    save(state);
+    if (admin.isPrimary) throw new Error('Cannot delete the primary admin');
+    await this.adminRemoveStaffByPhone(admin.phone);
   },
 
   async adminRemoveStaffByPhone(phone: string) {
@@ -1152,7 +1187,7 @@ export const demoApi = {
     const normalized = normalizeAdminPhone(phone);
     const admin = state.admins[normalized];
     if (!admin) return;
-    if (admin.isPrimary) throw new Error('Cannot remove the primary admin');
+    if (admin.isPrimary) throw new Error('Cannot delete the primary admin');
     delete state.admins[admin.phone];
     delete state.users[admin.id];
     state.events.push({

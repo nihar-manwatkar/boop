@@ -9,6 +9,7 @@ import {
 import { demoApi } from './demoStore';
 import {
   createRemoteAdmin,
+  deleteRemoteAccount,
   listRemoteAdmins,
   loginAdminDirectory,
   mergeAdminStaff,
@@ -864,6 +865,10 @@ const supabaseApi = {
     await this.track('admin_user_action', { target: userId, ...patch });
   },
 
+  async adminDeleteUser(_userId: string) {
+    throw new Error('Admin delete user is available in demo mode');
+  },
+
   async adminListStaff(): Promise<AdminStaffRow[]> {
     return [];
   },
@@ -1004,7 +1009,11 @@ const demoAdminApi = {
     const local = await demoApi.adminUsers(query);
     const remote = await readAdminDirectory();
     if (!remote) return local;
-    return mergeAdminUsers(local, remote.accounts, query);
+    const deletedPhones = new Set(
+      remote.deleted.map((row) => row.phone).filter((phone): phone is string => Boolean(phone)),
+    );
+    const accounts = remote.accounts.filter((row) => !row.phone || !deletedPhones.has(row.phone));
+    return mergeAdminUsers(local, accounts, query).filter((row) => !row.phone || !deletedPhones.has(row.phone));
   },
   async adminDeletedUsers() {
     await syncAdminDirectory();
@@ -1021,6 +1030,24 @@ const demoAdminApi = {
     const phone = match?.phone ?? remote?.accounts.find((row) => row.id === userId)?.phone;
     await updateAdminDirectory(phone, patch);
     if (match) await syncAdminDirectory();
+  },
+  async adminDeleteUser(userId: string) {
+    const local = await demoApi.adminUsers();
+    const remote = await readAdminDirectory();
+    const match =
+      local.find((row) => row.id === userId) ||
+      remote?.accounts.find((row) => row.id === userId) ||
+      null;
+    if (!match) throw new Error('User not found');
+    if (local.some((row) => row.id === userId)) {
+      await demoApi.adminDeleteUser(userId);
+    }
+    try {
+      await deleteRemoteAccount(match.phone, 'Deleted by admin');
+    } catch (error) {
+      console.error('Could not sync user deletion', error);
+    }
+    await syncAdminDirectory();
   },
   async adminListStaff() {
     const local = await demoApi.adminListStaff();
@@ -1058,16 +1085,16 @@ const demoAdminApi = {
       remote.find((a) => a.id === adminId) ||
       mergeAdminStaff(local, remote).find((a) => a.id === adminId);
     if (!row) throw new Error('Admin not found');
-    if (row.isPrimary) throw new Error('Cannot remove the primary admin');
+    if (row.isPrimary) throw new Error('Cannot delete the primary admin');
     try {
       await demoApi.adminRemoveStaffByPhone(row.phone);
     } catch (error) {
-      if (!(error instanceof Error && error.message === 'Admin not found')) throw error;
+      if (!(error instanceof Error && /not found|Cannot remove/i.test(error.message))) throw error;
     }
     try {
       await removeRemoteAdmin({ adminId: row.id, phone: row.phone });
     } catch (error) {
-      console.error('Could not sync admin removal', error);
+      console.error('Could not sync admin deletion', error);
     }
   },
   async adminResetStaffPassword(adminId: string, password: string) {

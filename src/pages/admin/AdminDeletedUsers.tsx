@@ -22,7 +22,9 @@ export default function AdminDeletedUsers() {
   return (
     <div>
       <h1>Deleted users</h1>
-      <p className="admin-sub">Accounts people deleted themselves, with the reason they chose.</p>
+      <p className="admin-sub">
+        Accounts removed by parents or by an admin, with the reason recorded at delete time.
+      </p>
       {error && <div className="error-banner">{error}</div>}
 
       <div className="admin-inline-stats" style={{ marginBottom: 16, borderTop: 'none', paddingTop: 0 }}>
