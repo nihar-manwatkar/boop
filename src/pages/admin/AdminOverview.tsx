@@ -226,7 +226,7 @@ export default function AdminOverview() {
           <MetricCard
             label="Active accounts"
             value={stats.activeUsers}
-            hint={`${pct(stats.activeUsers, stats.users)}% of users · ${stats.verifiedUsers} verified`}
+            hint={`${pct(stats.activeUsers, stats.users)}% of users`}
             tone="good"
           />
           <MetricCard

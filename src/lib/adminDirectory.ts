@@ -55,7 +55,7 @@ export async function readAdminDirectory(): Promise<DirectoryList | null> {
 
 export async function updateAdminDirectory(
   phone: string | null | undefined,
-  patch: Partial<{ status: UserStatus; role: UserRole; isVerified: boolean }>,
+  patch: Partial<{ status: UserStatus; role: UserRole }>,
 ) {
   const token = sessionStorage.getItem(TOKEN_KEY);
   if (!token || !phone) return;

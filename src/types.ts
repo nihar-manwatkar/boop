@@ -51,7 +51,6 @@ export interface UserProfile {
   setupComplete: boolean;
   onboardingStep?: OnboardingStep;
   notificationsEnabled?: boolean;
-  isVerified?: boolean;
 }
 
 export interface Match {
@@ -118,7 +117,6 @@ export interface AdminUserRow {
   neighborhood: string | null;
   city: string;
   onboardingStep: OnboardingStep;
-  isVerified: boolean;
   createdAt: string;
   petName?: string;
   parentName?: string;
@@ -158,7 +156,6 @@ export interface AdminStats {
   activeUsers: number;
   suspendedUsers: number;
   bannedUsers: number;
-  verifiedUsers: number;
   newUsers7d: number;
   newUsers30d: number;
 

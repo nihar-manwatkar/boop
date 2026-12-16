@@ -12,7 +12,6 @@ export interface DirectoryAccount {
   neighborhood: string | null;
   city: string;
   onboardingStep: 'pet' | 'parent' | 'prefs' | 'done';
-  isVerified: boolean;
   createdAt: string;
   updatedAt: string;
   petName?: string;
@@ -172,7 +171,6 @@ function sanitizeAccount(input: Record<string, unknown>): DirectoryAccount | nul
     neighborhood: clip(input.neighborhood, 80) || null,
     city: clip(input.city, 40) || 'Mumbai',
     onboardingStep: step === 'parent' || step === 'prefs' || step === 'done' ? step : 'pet',
-    isVerified: Boolean(input.isVerified),
     createdAt: clip(input.createdAt, 40) || new Date().toISOString(),
     updatedAt: clip(input.updatedAt, 40) || new Date().toISOString(),
     petName: clip(input.petName, 80) || undefined,
@@ -295,7 +293,6 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
         if (patch.status === 'active' || patch.status === 'suspended' || patch.status === 'banned') {
           account.status = patch.status;
         }
-        if (typeof patch.isVerified === 'boolean') account.isVerified = patch.isVerified;
         if (patch.role === 'admin' || patch.role === 'user') account.role = patch.role;
         account.updatedAt = new Date().toISOString();
         await writeState(state);

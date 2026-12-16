@@ -98,7 +98,6 @@ async function loadSupabaseUser(): Promise<UserProfile | null> {
     setupComplete: profile.onboarding_step === 'done',
     onboardingStep: profile.onboarding_step,
     notificationsEnabled: profile.notifications_enabled,
-    isVerified: profile.is_verified,
     dog: pet
       ? {
           id: pet.id,
@@ -723,7 +722,7 @@ const supabaseApi = {
     ] = await Promise.all([
       supabase
         .from('profiles')
-        .select('id, status, is_verified, onboarding_step, neighborhood, created_at')
+        .select('id, status, onboarding_step, neighborhood, created_at')
         .or('is_seed.is.null,is_seed.eq.false')
         .order('created_at', { ascending: false })
         .limit(5000),
@@ -768,7 +767,6 @@ const supabaseApi = {
       activeUsers: profiles.filter((u) => u.status === 'active').length,
       suspendedUsers: profiles.filter((u) => u.status === 'suspended').length,
       bannedUsers: profiles.filter((u) => u.status === 'banned').length,
-      verifiedUsers: profiles.filter((u) => u.is_verified).length,
       newUsers7d: profiles.filter((u) => u.created_at >= since7d).length,
       newUsers30d: profiles.filter((u) => u.created_at >= since30d).length,
       onboarding: countByOnboarding(profiles.map((u) => u.onboarding_step as OnboardingStep)),
@@ -844,7 +842,6 @@ const supabaseApi = {
         neighborhood: p.neighborhood,
         city: p.city,
         onboardingStep: p.onboarding_step,
-        isVerified: p.is_verified,
         createdAt: p.created_at,
         petName: pet?.name,
         parentName: parent?.name,
@@ -855,13 +852,12 @@ const supabaseApi = {
 
   async adminUpdateUser(
     userId: string,
-    patch: Partial<{ status: UserStatus; role: UserRole; isVerified: boolean }>
+    patch: Partial<{ status: UserStatus; role: UserRole }>
   ) {
     if (!supabase) return;
     const dbPatch: Record<string, unknown> = {};
     if (patch.status) dbPatch.status = patch.status;
     if (patch.role) dbPatch.role = patch.role;
-    if (patch.isVerified !== undefined) dbPatch.is_verified = patch.isVerified;
     const { error } = await supabase.from('profiles').update(dbPatch).eq('id', userId);
     if (error) throw error;
     await this.track('admin_user_action', { target: userId, ...patch });
@@ -985,7 +981,7 @@ const demoAdminApi = {
   },
   async adminUpdateUser(
     userId: string,
-    patch: Partial<{ status: UserStatus; role: UserRole; isVerified: boolean }>,
+    patch: Partial<{ status: UserStatus; role: UserRole }>,
   ) {
     const local = await demoApi.adminUsers();
     const match = local.find((row) => row.id === userId);

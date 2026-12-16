@@ -42,7 +42,6 @@ interface DemoUser {
   neighborhood?: string;
   onboardingStep: OnboardingStep;
   notificationsEnabled: boolean;
-  isVerified: boolean;
   /** QA cohort parents seeded into the demo backend (not frontend-only cards). */
   isTestCohort?: boolean;
   createdAt: string;
@@ -170,7 +169,6 @@ function ensureAdmin(state: DemoState) {
       neighborhood: 'Bandra',
       onboardingStep: 'done',
       notificationsEnabled: true,
-      isVerified: true,
       createdAt: new Date().toISOString(),
       pet: {
         id: 'pet_admin',
@@ -216,7 +214,6 @@ function ensureTestCohort(state: DemoState) {
       neighborhood: c.neighborhood,
       onboardingStep: 'done',
       notificationsEnabled: true,
-      isVerified: true,
       isTestCohort: true,
       createdAt: new Date(now - (i + 1) * 36e5).toISOString(),
       pet: {
@@ -260,7 +257,6 @@ function toUserProfile(u: DemoUser): UserProfile {
     setupComplete: u.onboardingStep === 'done',
     onboardingStep: u.onboardingStep,
     notificationsEnabled: u.notificationsEnabled,
-    isVerified: u.isVerified,
     dog: u.pet
       ? {
           id: u.pet.id,
@@ -402,7 +398,6 @@ export const demoApi = {
         city: 'Mumbai',
         onboardingStep: isAdmin ? 'done' : 'pet',
         notificationsEnabled: true,
-        isVerified: isAdmin,
         createdAt: new Date().toISOString(),
       };
       if (isAdmin && state.users['user_admin_boop']) {
@@ -480,7 +475,6 @@ export const demoApi = {
     user.prefs = undefined;
     user.neighborhood = undefined;
     user.onboardingStep = 'pet';
-    user.isVerified = false;
     user.status = 'active';
     user.notificationsEnabled = true;
 
@@ -509,7 +503,6 @@ export const demoApi = {
           neighborhood: u.neighborhood ?? null,
           city: u.city,
           onboardingStep: u.onboardingStep,
-          isVerified: u.isVerified,
           createdAt: u.createdAt,
           updatedAt: now,
           petName: u.pet?.name,
@@ -949,7 +942,6 @@ export const demoApi = {
       activeUsers: users.filter((u) => u.status === 'active').length,
       suspendedUsers: users.filter((u) => u.status === 'suspended').length,
       bannedUsers: users.filter((u) => u.status === 'banned').length,
-      verifiedUsers: users.filter((u) => u.isVerified).length,
       newUsers7d: users.filter((u) => u.createdAt >= since7d).length,
       newUsers30d: users.filter((u) => u.createdAt >= since30d).length,
       onboarding: countByOnboarding(users.map((u) => u.onboardingStep)),
@@ -1025,7 +1017,6 @@ export const demoApi = {
         neighborhood: u.neighborhood ?? null,
         city: u.city,
         onboardingStep: u.onboardingStep,
-        isVerified: u.isVerified,
         createdAt: u.createdAt,
         petName: u.pet?.name,
         parentName: u.parent?.name,
@@ -1035,7 +1026,7 @@ export const demoApi = {
 
   async adminUpdateUser(
     userId: string,
-    patch: Partial<{ status: UserStatus; role: UserRole; isVerified: boolean }>
+    patch: Partial<{ status: UserStatus; role: UserRole }>
   ) {
     const state = load();
     const user = state.users[userId];
