@@ -11,6 +11,7 @@ import {
   pct,
 } from './adminHealth';
 import type {
+  AdminStaffRow,
   AdminStats,
   AdminUserRow,
   DeletedAccountRow,
@@ -31,6 +32,16 @@ import type {
 
 /** Bumped so old 18-dog frontend dumps are cleared on next load. */
 const STORAGE_KEY = 'boop-demo-v2';
+export const PRIMARY_ADMIN_PHONE = '+919999999999';
+
+interface StaffAdmin {
+  id: string;
+  phone: string;
+  name: string | null;
+  passwordHash: string | null;
+  createdAt: string;
+  isPrimary?: boolean;
+}
 
 interface DemoUser {
   id: string;
@@ -44,6 +55,8 @@ interface DemoUser {
   notificationsEnabled: boolean;
   /** QA cohort parents seeded into the demo backend (not frontend-only cards). */
   isTestCohort?: boolean;
+  /** Session shell for staff admins — never shown in Users. */
+  isStaffAdmin?: boolean;
   createdAt: string;
   pet?: {
     id: string;
@@ -73,6 +86,7 @@ interface DemoState {
   sessionUserId: string | null;
   pendingOtp: { email: string; code: string } | null;
   users: Record<string, DemoUser>;
+  admins: Record<string, StaffAdmin>;
   swipes: { swiperId: string; targetPetId: string; action: SwipeAction }[];
   matches: {
     id: string;
@@ -106,6 +120,7 @@ function load(): DemoState {
     if (raw) {
       const parsed = JSON.parse(raw) as DemoState;
       if (!parsed.deletedAccounts) parsed.deletedAccounts = [];
+      if (!parsed.admins) parsed.admins = {};
       return parsed;
     }
   } catch {
@@ -115,6 +130,7 @@ function load(): DemoState {
     sessionUserId: null,
     pendingOtp: null,
     users: {},
+    admins: {},
     swipes: [],
     matches: [],
     messages: {},
@@ -152,47 +168,90 @@ function makeOtpCode(): string {
   return String(value).padStart(6, '0');
 }
 
-function ensureAdmin(state: DemoState) {
-  const adminEmail = 'admin@boop.app';
-  const existing = Object.values(state.users).find((u) => u.email === adminEmail || u.phone === '+919999999999');
-  if (existing) {
-    if (!existing.email) existing.email = adminEmail;
-  } else {
-    const id = 'user_admin_boop';
-    state.users[id] = {
-      id,
-      phone: '+919999999999',
-      email: 'admin@boop.app',
-      role: 'admin',
-      status: 'active',
-      city: 'Mumbai',
-      neighborhood: 'Bandra',
-      onboardingStep: 'done',
-      notificationsEnabled: true,
+function ensureStaffAdmins(state: DemoState) {
+  if (!state.admins) state.admins = {};
+  if (!state.admins[PRIMARY_ADMIN_PHONE]) {
+    let migrated: string | null = null;
+    try {
+      migrated = localStorage.getItem(ADMIN_PASS_KEY);
+    } catch {
+      migrated = null;
+    }
+    state.admins[PRIMARY_ADMIN_PHONE] = {
+      id: 'admin_primary',
+      phone: PRIMARY_ADMIN_PHONE,
+      name: 'Primary Admin',
+      passwordHash: migrated,
       createdAt: new Date().toISOString(),
-      pet: {
-        id: 'pet_admin',
-        name: 'Admin Pup',
-        breed: 'Boop Collie',
-        age: 3,
-        size: 'medium',
-        energy: 'moderate',
-        bio: 'Keeping the park safe.',
-        traits: ['Moderator'],
-        purposes: ['park-buddy'],
-        photos: ['https://images.unsplash.com/photo-1587300003388-59208cc962cb?w=600&q=80'],
-      },
-      parent: {
-        name: 'Boop Admin',
-        age: 30,
-        bio: 'Ops',
-        interests: [],
-        photo: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=200&q=80',
-      },
-      prefs: { maxDistanceKm: 25, purposes: [] },
+      isPrimary: true,
     };
   }
+  // Legacy parent-shaped admin rows stay out of Users / Discover.
+  for (const user of Object.values(state.users)) {
+    if (user.phone === PRIMARY_ADMIN_PHONE || user.email === 'admin@boop.app' || user.role === 'admin') {
+      user.role = 'admin';
+      user.isStaffAdmin = true;
+    }
+  }
   ensureTestCohort(state);
+}
+
+function ensureAdmin(state: DemoState) {
+  ensureStaffAdmins(state);
+}
+
+function staffToRow(admin: StaffAdmin): AdminStaffRow {
+  return {
+    id: admin.id,
+    phone: admin.phone,
+    name: admin.name,
+    createdAt: admin.createdAt,
+    isPrimary: Boolean(admin.isPrimary),
+    hasPassword: Boolean(admin.passwordHash),
+  };
+}
+
+function ensureStaffSessionUser(state: DemoState, admin: StaffAdmin): DemoUser {
+  const existing = state.users[admin.id];
+  if (existing) {
+    existing.role = 'admin';
+    existing.isStaffAdmin = true;
+    existing.phone = admin.phone;
+    existing.parent = {
+      name: admin.name || 'Admin',
+      age: existing.parent?.age ?? 0,
+      bio: existing.parent?.bio ?? '',
+      interests: existing.parent?.interests ?? [],
+      photo: existing.parent?.photo,
+      gender: existing.parent?.gender,
+    };
+    return existing;
+  }
+  const user: DemoUser = {
+    id: admin.id,
+    phone: admin.phone,
+    email: admin.isPrimary ? 'admin@boop.app' : undefined,
+    role: 'admin',
+    status: 'active',
+    city: 'Mumbai',
+    onboardingStep: 'done',
+    notificationsEnabled: false,
+    isStaffAdmin: true,
+    createdAt: admin.createdAt,
+    parent: {
+      name: admin.name || 'Admin',
+      age: 0,
+      bio: '',
+      interests: [],
+    },
+  };
+  state.users[admin.id] = user;
+  return user;
+}
+
+function normalizeAdminPhone(phone: string) {
+  const digits = phone.replace(/\D/g, '').slice(-10);
+  return `+91${digits}`;
 }
 
 /** Persist 5 real Mumbai test parents into the demo backend (discover + admin). */
@@ -307,12 +366,12 @@ export const demoApi = {
 
   async loginAdmin(phone: string, password: string): Promise<UserProfile> {
     const state = load();
-    ensureAdmin(state);
-    const digits = phone.replace(/\D/g, '').slice(-10);
-    const normalized = `+91${digits}`;
+    ensureStaffAdmins(state);
+    const normalized = normalizeAdminPhone(phone);
     const trimmedPassword = password.trim();
+    const admin = state.admins[normalized];
 
-    if (normalized !== '+919999999999' || trimmedPassword.length < 8) {
+    if (!admin || trimmedPassword.length < 8) {
       state.events.push({
         eventName: 'admin_login_failed',
         properties: { phone: normalized },
@@ -323,11 +382,16 @@ export const demoApi = {
     }
 
     const passwordHash = await hashSecret(trimmedPassword);
-    const storedHash = localStorage.getItem(ADMIN_PASS_KEY);
-    if (!storedHash) {
-      // First successful claim sets the admin password — nothing is hardcoded in source.
-      localStorage.setItem(ADMIN_PASS_KEY, passwordHash);
-    } else if (storedHash !== passwordHash) {
+    if (!admin.passwordHash) {
+      admin.passwordHash = passwordHash;
+      if (admin.isPrimary) {
+        try {
+          localStorage.setItem(ADMIN_PASS_KEY, passwordHash);
+        } catch {
+          /* ignore */
+        }
+      }
+    } else if (admin.passwordHash !== passwordHash) {
       state.events.push({
         eventName: 'admin_login_failed',
         properties: { phone: normalized },
@@ -337,17 +401,7 @@ export const demoApi = {
       throw new Error('Invalid admin phone or password');
     }
 
-    let user = Object.values(state.users).find((u) => u.phone === normalized && u.role === 'admin');
-    if (!user) {
-      user = state.users['user_admin_boop'];
-    }
-    if (!user || user.role !== 'admin') {
-      throw new Error('Admin account not found');
-    }
-    if (user.status === 'banned' || user.status === 'suspended') {
-      throw new Error(`Account is ${user.status}`);
-    }
-
+    const user = ensureStaffSessionUser(state, admin);
     state.sessionUserId = user.id;
     state.events.push({
       eventName: 'admin_login',
@@ -361,9 +415,12 @@ export const demoApi = {
 
   async requestOtp(phone: string): Promise<{ ok: true; demoCode: string }> {
     const state = load();
-    ensureAdmin(state);
+    ensureStaffAdmins(state);
     const digits = phone.replace(/\D/g, '').slice(-10);
     const normalized = `+91${digits || '0000000000'}`;
+    if (state.admins[normalized]) {
+      throw new Error('This number is a staff admin login. Open /admin instead.');
+    }
     const code = makeOtpCode();
     state.pendingOtp = { email: normalized, code };
     state.events.push({
@@ -385,29 +442,22 @@ export const demoApi = {
       throw new Error('Invalid or expired OTP. Request a new code.');
     }
 
-    let user = Object.values(state.users).find((u) => u.phone === normalized);
+    if (state.admins[normalized]) {
+      throw new Error('This number is a staff admin login. Open /admin instead.');
+    }
+    let user = Object.values(state.users).find((u) => u.phone === normalized && !u.isStaffAdmin);
     if (!user) {
       const id = uid('user');
-      const isAdmin = normalized === '+919999999999';
       user = {
         id,
         phone: normalized,
-        email: isAdmin ? 'admin@boop.app' : undefined,
-        role: isAdmin ? 'admin' : 'user',
+        role: 'user',
         status: 'active',
         city: 'Mumbai',
-        onboardingStep: isAdmin ? 'done' : 'pet',
+        onboardingStep: 'pet',
         notificationsEnabled: true,
         createdAt: new Date().toISOString(),
       };
-      if (isAdmin && state.users['user_admin_boop']) {
-        const admin = state.users['user_admin_boop'];
-        user.pet = admin.pet;
-        user.parent = admin.parent;
-        user.prefs = admin.prefs;
-        user.neighborhood = admin.neighborhood;
-        user.onboardingStep = 'done';
-      }
       state.users[id] = user;
     }
     if (user.status === 'banned' || user.status === 'suspended') {
@@ -919,9 +969,9 @@ export const demoApi = {
   // ─── Admin ─────────────────────────────────────────────
   async adminStats(): Promise<AdminStats> {
     const state = load();
-    ensureAdmin(state);
+    ensureStaffAdmins(state);
     save(state);
-    const users = Object.values(state.users);
+    const users = Object.values(state.users).filter((u) => !u.isStaffAdmin && u.role !== 'admin');
     const since7d = daysAgoIso(7);
     const since30d = daysAgoIso(30);
     const activeMatches = state.matches.filter((m) => !m.unmatched);
@@ -997,10 +1047,11 @@ export const demoApi = {
 
   async adminUsers(query = ''): Promise<AdminUserRow[]> {
     const state = load();
-    ensureAdmin(state);
+    ensureStaffAdmins(state);
     save(state);
     const q = query.toLowerCase();
     return Object.values(state.users)
+      .filter((u) => !u.isStaffAdmin && u.role !== 'admin')
       .filter(
         (u) =>
           !q ||
@@ -1012,7 +1063,7 @@ export const demoApi = {
         id: u.id,
         phone: u.phone,
         email: u.email ?? null,
-        role: u.role,
+        role: 'user' as UserRole,
         status: u.status,
         neighborhood: u.neighborhood ?? null,
         city: u.city,
@@ -1024,18 +1075,96 @@ export const demoApi = {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   },
 
-  async adminUpdateUser(
-    userId: string,
-    patch: Partial<{ status: UserStatus; role: UserRole }>
-  ) {
+  async adminUpdateUser(userId: string, patch: Partial<{ status: UserStatus }>) {
     const state = load();
     const user = state.users[userId];
-    if (!user) throw new Error('User not found');
-    Object.assign(user, patch);
+    if (!user || user.isStaffAdmin || user.role === 'admin') throw new Error('User not found');
+    if (patch.status) user.status = patch.status;
     state.events.push({
       eventName: 'admin_user_action',
       userId: state.sessionUserId ?? undefined,
       properties: { target: userId, ...patch },
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+  },
+
+  async adminListStaff(): Promise<AdminStaffRow[]> {
+    const state = load();
+    ensureStaffAdmins(state);
+    save(state);
+    return Object.values(state.admins)
+      .map(staffToRow)
+      .sort((a, b) => Number(Boolean(b.isPrimary)) - Number(Boolean(a.isPrimary)) || a.createdAt.localeCompare(b.createdAt));
+  },
+
+  async adminCreateStaff(input: { phone: string; name?: string; password: string }): Promise<AdminStaffRow> {
+    const state = load();
+    ensureStaffAdmins(state);
+    const phone = normalizeAdminPhone(input.phone);
+    const password = input.password.trim();
+    if (!/^\+91[6-9]\d{9}$/.test(phone) && phone !== PRIMARY_ADMIN_PHONE) {
+      throw new Error('Enter a valid Indian mobile number');
+    }
+    if (password.length < 8) throw new Error('Password must be at least 8 characters');
+    if (state.admins[phone]) throw new Error('That phone is already an admin');
+    if (Object.values(state.users).some((u) => u.phone === phone && !u.isStaffAdmin)) {
+      throw new Error('That phone belongs to a parent account. Use a different number for staff.');
+    }
+    const admin: StaffAdmin = {
+      id: uid('admin'),
+      phone,
+      name: input.name?.trim().slice(0, 80) || null,
+      passwordHash: await hashSecret(password),
+      createdAt: new Date().toISOString(),
+    };
+    state.admins[phone] = admin;
+    state.events.push({
+      eventName: 'admin_created',
+      userId: state.sessionUserId ?? undefined,
+      properties: { phone, name: admin.name },
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+    return staffToRow(admin);
+  },
+
+  async adminRemoveStaff(adminId: string) {
+    const state = load();
+    ensureStaffAdmins(state);
+    const admin = Object.values(state.admins).find((a) => a.id === adminId);
+    if (!admin) throw new Error('Admin not found');
+    if (admin.isPrimary) throw new Error('Cannot remove the primary admin');
+    delete state.admins[admin.phone];
+    delete state.users[admin.id];
+    state.events.push({
+      eventName: 'admin_removed',
+      userId: state.sessionUserId ?? undefined,
+      properties: { phone: admin.phone },
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+  },
+
+  async adminResetStaffPassword(adminId: string, password: string) {
+    const state = load();
+    ensureStaffAdmins(state);
+    const admin = Object.values(state.admins).find((a) => a.id === adminId);
+    if (!admin) throw new Error('Admin not found');
+    const trimmed = password.trim();
+    if (trimmed.length < 8) throw new Error('Password must be at least 8 characters');
+    admin.passwordHash = await hashSecret(trimmed);
+    if (admin.isPrimary) {
+      try {
+        localStorage.setItem(ADMIN_PASS_KEY, admin.passwordHash);
+      } catch {
+        /* ignore */
+      }
+    }
+    state.events.push({
+      eventName: 'admin_password_reset',
+      userId: state.sessionUserId ?? undefined,
+      properties: { phone: admin.phone },
       createdAt: new Date().toISOString(),
     });
     save(state);

@@ -31,13 +31,13 @@ export default function AdminLogin() {
         <div className="admin-login-brand">
           <BoopLogo size={48} variant="mark" />
           <h1>BOOP Admin</h1>
-          <p>Sign in to manage users and reports</p>
+          <p>Sign in with your staff admin credentials</p>
         </div>
 
         {error && <div className="error-banner">{error}</div>}
 
         <p className="admin-login-hint">
-          Use the admin mobile number. The first login sets your password (min 8 characters). Later logins must use that same password.
+          Staff admins sign in here directly — no Boop parent account needed. If your password is not set yet, the first login sets it (min 8 characters).
         </p>
 
         <div className="form-group">

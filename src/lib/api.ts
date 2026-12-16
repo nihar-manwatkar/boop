@@ -8,10 +8,15 @@ import {
 } from './adminHealth';
 import { demoApi } from './demoStore';
 import {
+  createRemoteAdmin,
+  listRemoteAdmins,
   loginAdminDirectory,
+  mergeAdminStaff,
   mergeAdminUsers,
   mergeDeletedUsers,
   readAdminDirectory,
+  removeRemoteAdmin,
+  resetRemoteAdminPassword,
   syncAdminDirectory,
   updateAdminDirectory,
 } from './adminDirectory';
@@ -20,6 +25,7 @@ import { supabase } from './supabase';
 import { friendlyPhotoError, optimizeImageForWeb } from './imageOptimize';
 import { storageRef } from './photoStore';
 import type {
+  AdminStaffRow,
   AdminStats,
   AdminUserRow,
   DeletedAccountRow,
@@ -34,7 +40,6 @@ import type {
   SwipeAction,
   TrainingLevel,
   UserProfile,
-  UserRole,
   UserStatus,
 } from '../types';
 
@@ -850,17 +855,29 @@ const supabaseApi = {
     return rows;
   },
 
-  async adminUpdateUser(
-    userId: string,
-    patch: Partial<{ status: UserStatus; role: UserRole }>
-  ) {
+  async adminUpdateUser(userId: string, patch: Partial<{ status: UserStatus }>) {
     if (!supabase) return;
     const dbPatch: Record<string, unknown> = {};
     if (patch.status) dbPatch.status = patch.status;
-    if (patch.role) dbPatch.role = patch.role;
     const { error } = await supabase.from('profiles').update(dbPatch).eq('id', userId);
     if (error) throw error;
     await this.track('admin_user_action', { target: userId, ...patch });
+  },
+
+  async adminListStaff(): Promise<AdminStaffRow[]> {
+    return [];
+  },
+
+  async adminCreateStaff(_input: { phone: string; name?: string; password: string }): Promise<AdminStaffRow> {
+    throw new Error('Staff admin management is available in demo mode');
+  },
+
+  async adminRemoveStaff(_adminId: string) {
+    throw new Error('Staff admin management is available in demo mode');
+  },
+
+  async adminResetStaffPassword(_adminId: string, _password: string) {
+    throw new Error('Staff admin management is available in demo mode');
   },
 
   async adminReports(): Promise<ReportRow[]> {
@@ -979,10 +996,7 @@ const demoAdminApi = {
     if (!remote) return local;
     return mergeDeletedUsers(local, remote.deleted);
   },
-  async adminUpdateUser(
-    userId: string,
-    patch: Partial<{ status: UserStatus; role: UserRole }>,
-  ) {
+  async adminUpdateUser(userId: string, patch: Partial<{ status: UserStatus }>) {
     const local = await demoApi.adminUsers();
     const match = local.find((row) => row.id === userId);
     if (match) await demoApi.adminUpdateUser(userId, patch);
@@ -990,6 +1004,43 @@ const demoAdminApi = {
     const phone = match?.phone ?? remote?.accounts.find((row) => row.id === userId)?.phone;
     await updateAdminDirectory(phone, patch);
     if (match) await syncAdminDirectory();
+  },
+  async adminListStaff() {
+    const local = await demoApi.adminListStaff();
+    const remote = await listRemoteAdmins();
+    if (!remote) return local;
+    return mergeAdminStaff(local, remote);
+  },
+  async adminCreateStaff(input: { phone: string; name?: string; password: string }) {
+    const local = await demoApi.adminCreateStaff(input);
+    try {
+      await createRemoteAdmin(input);
+    } catch (error) {
+      console.error('Could not sync new admin to shared directory', error);
+    }
+    return local;
+  },
+  async adminRemoveStaff(adminId: string) {
+    const before = await demoApi.adminListStaff();
+    const row = before.find((a) => a.id === adminId);
+    await demoApi.adminRemoveStaff(adminId);
+    if (!row) return;
+    try {
+      await removeRemoteAdmin({ adminId: row.id, phone: row.phone });
+    } catch (error) {
+      console.error('Could not sync admin removal', error);
+    }
+  },
+  async adminResetStaffPassword(adminId: string, password: string) {
+    const before = await demoApi.adminListStaff();
+    const row = before.find((a) => a.id === adminId);
+    await demoApi.adminResetStaffPassword(adminId, password);
+    if (!row) return;
+    try {
+      await resetRemoteAdminPassword({ adminId: row.id, phone: row.phone, password });
+    } catch (error) {
+      console.error('Could not sync admin password reset', error);
+    }
   },
 };
 

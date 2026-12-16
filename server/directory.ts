@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
@@ -19,6 +19,15 @@ export interface DirectoryAccount {
   deleted?: boolean;
 }
 
+export interface DirectoryAdmin {
+  id: string;
+  phone: string;
+  name: string | null;
+  passwordHash: string | null;
+  createdAt: string;
+  isPrimary?: boolean;
+}
+
 export interface DirectoryDeletion {
   id: string;
   userId: string;
@@ -34,12 +43,14 @@ export interface DirectoryDeletion {
 interface DirectoryState {
   sessions: { token: string; expiresAt: number }[];
   accounts: Record<string, DirectoryAccount>;
+  admins: Record<string, DirectoryAdmin>;
   deleted: DirectoryDeletion[];
 }
 
-const ADMIN_PHONE = '+919999999999';
+const PRIMARY_ADMIN_PHONE = '+919999999999';
 const MAX_ACCOUNTS = 2000;
 const MAX_DELETED = 2000;
+const MAX_ADMINS = 50;
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -49,18 +60,49 @@ function storePath() {
 }
 
 function emptyState(): DirectoryState {
-  return { sessions: [], accounts: {}, deleted: [] };
+  return {
+    sessions: [],
+    accounts: {},
+    admins: {
+      [PRIMARY_ADMIN_PHONE]: {
+        id: 'admin_primary',
+        phone: PRIMARY_ADMIN_PHONE,
+        name: 'Primary Admin',
+        passwordHash: null,
+        createdAt: new Date().toISOString(),
+        isPrimary: true,
+      },
+    },
+    deleted: [],
+  };
 }
 
 const DIRECTORY_NAMESPACE = 'boop-admin-directory-ce87';
 const DIRECTORY_KEY = '51bb2a5af8469f7f31022346f8601caa9e1d41b8449855d0c30458cafa0c7c8b';
 
+function ensurePrimaryAdmin(state: DirectoryState) {
+  if (!state.admins || typeof state.admins !== 'object') state.admins = {};
+  if (!state.admins[PRIMARY_ADMIN_PHONE]) {
+    state.admins[PRIMARY_ADMIN_PHONE] = {
+      id: 'admin_primary',
+      phone: PRIMARY_ADMIN_PHONE,
+      name: 'Primary Admin',
+      passwordHash: null,
+      createdAt: new Date().toISOString(),
+      isPrimary: true,
+    };
+  }
+}
+
 function normalizeState(parsed: Partial<DirectoryState> | null | undefined): DirectoryState {
-  return {
+  const state: DirectoryState = {
     sessions: Array.isArray(parsed?.sessions) ? parsed.sessions : [],
     accounts: parsed?.accounts && typeof parsed.accounts === 'object' ? parsed.accounts : {},
+    admins: parsed?.admins && typeof parsed.admins === 'object' ? parsed.admins : {},
     deleted: Array.isArray(parsed?.deleted) ? parsed.deleted : [],
   };
+  ensurePrimaryAdmin(state);
+  return state;
 }
 
 async function readRemoteState(): Promise<DirectoryState> {
@@ -88,7 +130,7 @@ async function readState(): Promise<DirectoryState> {
   if (process.env.VERCEL) return readRemoteState();
   try {
     const raw = await readFile(storePath(), 'utf8');
-    return normalizeState(JSON.parse(raw) as DirectoryState);
+    return normalizeState(JSON.parse(raw) as Partial<DirectoryState>);
   } catch {
     return emptyState();
   }
@@ -124,6 +166,10 @@ function phoneOf(value: unknown) {
   return `+91${digits}`;
 }
 
+function hashPassword(password: string) {
+  return createHash('sha256').update(password, 'utf8').digest('hex');
+}
+
 function json(res: ServerResponse, status: number, body: unknown) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json');
@@ -156,17 +202,27 @@ function sessionOk(state: DirectoryState, token: string) {
   return state.sessions.some((s) => s.token === token);
 }
 
+function publicAdmin(admin: DirectoryAdmin) {
+  return {
+    id: admin.id,
+    phone: admin.phone,
+    name: admin.name,
+    createdAt: admin.createdAt,
+    isPrimary: Boolean(admin.isPrimary),
+    hasPassword: Boolean(admin.passwordHash),
+  };
+}
+
 function sanitizeAccount(input: Record<string, unknown>): DirectoryAccount | null {
   const phone = phoneOf(input.phone);
   if (!phone) return null;
   const step = clip(input.onboardingStep, 12);
   const status = clip(input.status, 16);
-  const role = phone === ADMIN_PHONE ? 'admin' : 'user';
   return {
     id: clip(input.id, 80) || phone,
     phone,
     email: clip(input.email, 120) || null,
-    role,
+    role: 'user',
     status: status === 'suspended' || status === 'banned' ? status : 'active',
     neighborhood: clip(input.neighborhood, 80) || null,
     city: clip(input.city, 40) || 'Mumbai',
@@ -214,18 +270,32 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
     if (action === 'admin-login') {
       const phone = phoneOf(body.phone);
       const password = typeof body.password === 'string' ? body.password.trim() : '';
-      if (phone !== ADMIN_PHONE || password.length < 8) {
+      if (!phone || password.length < 8) {
         json(res, 401, { error: 'Invalid admin phone or password' });
         return;
       }
+      const passwordHash = hashPassword(password);
       const token = randomBytes(24).toString('hex');
-      await withLock(async () => {
+      const result = await withLock(async () => {
         const state = await readState();
+        ensurePrimaryAdmin(state);
+        const admin = state.admins[phone];
+        if (!admin) return 'auth' as const;
+        if (!admin.passwordHash) {
+          admin.passwordHash = passwordHash;
+        } else if (admin.passwordHash !== passwordHash) {
+          return 'auth' as const;
+        }
         const now = Date.now();
         state.sessions = state.sessions.filter((s) => s.expiresAt > now).slice(-40);
         state.sessions.push({ token, expiresAt: now + 12 * 60 * 60 * 1000 });
         await writeState(state);
+        return 'ok' as const;
       });
+      if (result !== 'ok') {
+        json(res, 401, { error: 'Invalid admin phone or password' });
+        return;
+      }
       json(res, 200, { token });
       return;
     }
@@ -238,11 +308,10 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
         for (const raw of accounts) {
           if (!raw || typeof raw !== 'object') continue;
           const account = sanitizeAccount(raw as Record<string, unknown>);
-          if (!account || account.phone === ADMIN_PHONE) continue;
+          if (!account || state.admins[account.phone]) continue;
           const prev = state.accounts[account.phone];
           if (prev && prev.updatedAt > account.updatedAt) continue;
           if (!prev && Object.keys(state.accounts).length >= MAX_ACCOUNTS) continue;
-          // Keep an admin status change unless this update is newer profile data from the owner.
           if (prev && (prev.status === 'suspended' || prev.status === 'banned') && account.status === 'active') {
             account.status = prev.status;
           }
@@ -269,8 +338,9 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
         if (!sessionOk(state, token)) return null;
         await writeState(state);
         return {
-          accounts: Object.values(state.accounts),
+          accounts: Object.values(state.accounts).filter((a) => !state.admins[a.phone]),
           deleted: state.deleted,
+          admins: Object.values(state.admins).map(publicAdmin),
         };
       });
       if (!listed) {
@@ -288,12 +358,12 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
       const updated = await withLock(async () => {
         const state = await readState();
         if (!sessionOk(state, token)) return 'auth';
-        if (!phone || !state.accounts[phone]) return 'missing';
+        if (!phone || !state.accounts[phone] || state.admins[phone]) return 'missing';
         const account = state.accounts[phone];
         if (patch.status === 'active' || patch.status === 'suspended' || patch.status === 'banned') {
           account.status = patch.status;
         }
-        if (patch.role === 'admin' || patch.role === 'user') account.role = patch.role;
+        account.role = 'user';
         account.updatedAt = new Date().toISOString();
         await writeState(state);
         return 'ok';
@@ -303,6 +373,131 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
         return;
       }
       json(res, 200, { ok: updated === 'ok' });
+      return;
+    }
+
+    if (action === 'list-admins') {
+      const token = tokenFrom(req);
+      const listed = await withLock(async () => {
+        const state = await readState();
+        if (!sessionOk(state, token)) return null;
+        ensurePrimaryAdmin(state);
+        await writeState(state);
+        return Object.values(state.admins)
+          .map(publicAdmin)
+          .sort(
+            (a, b) =>
+              Number(Boolean(b.isPrimary)) - Number(Boolean(a.isPrimary)) || a.createdAt.localeCompare(b.createdAt),
+          );
+      });
+      if (!listed) {
+        json(res, 401, { error: 'Sign in again to manage admins.' });
+        return;
+      }
+      json(res, 200, { admins: listed });
+      return;
+    }
+
+    if (action === 'create-admin') {
+      const token = tokenFrom(req);
+      const phone = phoneOf(body.phone);
+      const password = typeof body.password === 'string' ? body.password.trim() : '';
+      const name = clip(body.name, 80) || null;
+      if (!phone || password.length < 8) {
+        json(res, 400, { error: 'Phone and password (min 8 characters) are required' });
+        return;
+      }
+      const created = await withLock(async () => {
+        const state = await readState();
+        if (!sessionOk(state, token)) return 'auth' as const;
+        ensurePrimaryAdmin(state);
+        if (state.admins[phone]) return 'exists' as const;
+        if (state.accounts[phone]) return 'user' as const;
+        if (Object.keys(state.admins).length >= MAX_ADMINS) return 'limit' as const;
+        const admin: DirectoryAdmin = {
+          id: `admin_${randomBytes(6).toString('hex')}`,
+          phone,
+          name,
+          passwordHash: hashPassword(password),
+          createdAt: new Date().toISOString(),
+        };
+        state.admins[phone] = admin;
+        await writeState(state);
+        return publicAdmin(admin);
+      });
+      if (created === 'auth') {
+        json(res, 401, { error: 'Sign in again to add an admin.' });
+        return;
+      }
+      if (created === 'exists') {
+        json(res, 400, { error: 'That phone is already an admin' });
+        return;
+      }
+      if (created === 'user') {
+        json(res, 400, { error: 'That phone belongs to a parent account. Use a different number for staff.' });
+        return;
+      }
+      if (created === 'limit') {
+        json(res, 400, { error: 'Admin limit reached' });
+        return;
+      }
+      json(res, 200, { admin: created });
+      return;
+    }
+
+    if (action === 'remove-admin') {
+      const token = tokenFrom(req);
+      const adminId = clip(body.adminId, 80);
+      const phone = phoneOf(body.phone);
+      const removed = await withLock(async () => {
+        const state = await readState();
+        if (!sessionOk(state, token)) return 'auth' as const;
+        const admin =
+          Object.values(state.admins).find((a) => a.id === adminId) ||
+          (phone ? state.admins[phone] : undefined);
+        if (!admin) return 'missing' as const;
+        if (admin.isPrimary) return 'primary' as const;
+        delete state.admins[admin.phone];
+        await writeState(state);
+        return 'ok' as const;
+      });
+      if (removed === 'auth') {
+        json(res, 401, { error: 'Sign in again to remove an admin.' });
+        return;
+      }
+      if (removed === 'primary') {
+        json(res, 400, { error: 'Cannot remove the primary admin' });
+        return;
+      }
+      json(res, 200, { ok: removed === 'ok' });
+      return;
+    }
+
+    if (action === 'reset-admin-password') {
+      const token = tokenFrom(req);
+      const adminId = clip(body.adminId, 80);
+      const phone = phoneOf(body.phone);
+      const password = typeof body.password === 'string' ? body.password.trim() : '';
+      if (password.length < 8) {
+        json(res, 400, { error: 'Password must be at least 8 characters' });
+        return;
+      }
+      const reset = await withLock(async () => {
+        const state = await readState();
+        if (!sessionOk(state, token)) return 'auth' as const;
+        const admin =
+          Object.values(state.admins).find((a) => a.id === adminId) ||
+          (phone ? state.admins[phone] : undefined);
+        if (!admin) return 'missing' as const;
+        admin.passwordHash = hashPassword(password);
+        await writeState(state);
+        return 'ok' as const;
+      });
+      if (reset === 'auth') {
+        json(res, 401, { error: 'Sign in again to reset a password.' });
+        return;
+      }
+      json(res, 200, { ok: reset === 'ok' });
       return;
     }
 

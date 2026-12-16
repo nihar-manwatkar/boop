@@ -84,7 +84,6 @@ export default function AdminUsers() {
               <th>Parent / Pet</th>
               <th>Phone</th>
               <th>Status</th>
-              <th>Role</th>
               <th>Onboarding</th>
               <th>Actions</th>
             </tr>
@@ -100,7 +99,6 @@ export default function AdminUsers() {
                 <td>
                   <span className={`status-pill status-${u.status}`}>{u.status}</span>
                 </td>
-                <td>{u.role}</td>
                 <td>{u.onboardingStep}</td>
                 <td className="admin-actions">
                   {u.status === 'active' ? (
@@ -128,15 +126,6 @@ export default function AdminUsers() {
                   >
                     Ban
                   </button>
-                  {u.role !== 'admin' && (
-                    <button
-                      className="btn btn-ghost"
-                      disabled={busyId === u.id}
-                      onClick={() => update(u.id, { role: 'admin' })}
-                    >
-                      Make admin
-                    </button>
-                  )}
                 </td>
               </tr>
             ))}

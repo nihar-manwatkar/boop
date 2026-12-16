@@ -122,6 +122,16 @@ export interface AdminUserRow {
   parentName?: string;
 }
 
+/** Staff admin credentials — separate from parent app users. */
+export interface AdminStaffRow {
+  id: string;
+  phone: string;
+  name: string | null;
+  createdAt: string;
+  isPrimary?: boolean;
+  hasPassword: boolean;
+}
+
 export interface AdminNeighborhoodStat {
   name: string;
   count: number;
