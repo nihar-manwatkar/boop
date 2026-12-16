@@ -30,6 +30,21 @@ async function post(body: Record<string, unknown>, token?: string | null) {
 }
 
 /** Push local parent accounts into the shared directory (Mantle via /api/directory). */
+export async function lookupRemoteAccount(phone: string) {
+  const data = await post({ action: 'lookup-account', phone });
+  const account = data.account;
+  if (!account || typeof account !== 'object') return null;
+  return account as {
+    id: string;
+    phone: string;
+    onboardingStep?: string;
+    parentName?: string;
+    petName?: string;
+    profile?: Record<string, unknown>;
+    status?: string;
+  };
+}
+
 export async function syncAdminDirectory(options?: { critical?: boolean; attempts?: number }) {
   const attempts = options?.attempts ?? (options?.critical ? 3 : 2);
   const snapshot = await demoApi.directorySnapshot();

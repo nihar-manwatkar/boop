@@ -8,7 +8,11 @@ Pet social app for playdates in Mumbai — swipe, match (“It’s a Boop!”), 
 
 Do **not** use `boop.vercel.app` — that is a different/old project and will not show up in this admin.
 
-Live still runs in demo mode (no Supabase keys on Vercel yet). Parent accounts sync through `/api/directory` into a shared directory so `/admin` → **Users** shows signups from every phone and laptop. Signup/onboarding fails loudly if that sync cannot complete.
+Live still runs in demo mode (no Supabase keys on Vercel yet). Parent accounts — including photos and onboarding — sync through `/api/directory` into a shared directory. That means:
+
+- `/admin` → **Users** shows live signups from every device  
+- Logging in with the same phone on another device restores the existing profile (no re-onboarding)  
+- Signup/onboarding fails loudly if that sync cannot complete
 
 ## Quick start (local)
 

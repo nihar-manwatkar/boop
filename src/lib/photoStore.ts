@@ -70,6 +70,65 @@ export function isDirectPhotoSrc(src: string) {
   );
 }
 
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error ?? new Error('Could not encode photo'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** Encode a local/remote photo as a data URL so it can sync across devices. */
+export async function photoToDataUrl(src: string): Promise<string> {
+  if (!src) return '';
+  if (src.startsWith('data:')) return src;
+
+  if (src.startsWith(IDB_PREFIX)) {
+    const blob = await idbGet(src.slice(IDB_PREFIX.length));
+    if (!blob) return '';
+    return blobToDataUrl(blob);
+  }
+
+  if (src.startsWith(STORAGE_PREFIX) || (!isDemoMode && !src.includes('://'))) {
+    const url = await resolvePhotoUrl(src);
+    if (!url || url === src) return '';
+    try {
+      const response = await fetch(url);
+      if (!response.ok) return '';
+      return blobToDataUrl(await response.blob());
+    } catch {
+      return '';
+    }
+  }
+
+  if (src.startsWith('http://') || src.startsWith('https://') || src.startsWith('blob:')) {
+    try {
+      const response = await fetch(src);
+      if (!response.ok) return '';
+      return blobToDataUrl(await response.blob());
+    } catch {
+      return '';
+    }
+  }
+
+  return '';
+}
+
+/** Persist remote data-URL photos into local IndexedDB for this device. */
+export async function materializeSyncedPhotos(photos: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const photo of photos) {
+    if (!photo) continue;
+    if (photo.startsWith('data:')) {
+      out.push(await persistDataUrlLocally(photo));
+    } else {
+      out.push(photo);
+    }
+  }
+  return out;
+}
+
 export async function resolvePhotoUrl(src: string): Promise<string> {
   if (!src) return src;
   if (isDirectPhotoSrc(src)) return src;

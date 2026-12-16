@@ -1,6 +1,11 @@
 import { TEST_COHORT } from '../data/testCohort';
 import { friendlyPhotoError, optimizeImageForWeb } from './imageOptimize';
-import { persistDataUrlLocally, storeOptimizedPhotoLocally } from './photoStore';
+import {
+  materializeSyncedPhotos,
+  persistDataUrlLocally,
+  photoToDataUrl,
+  storeOptimizedPhotoLocally,
+} from './photoStore';
 import {
   buildDailySeries,
   countByOnboarding,
@@ -432,19 +437,26 @@ export const demoApi = {
     return { ok: true, demoCode: code };
   },
 
-  async verifyOtp(phone: string, code: string): Promise<UserProfile> {
+  assertOtp(phone: string, code: string) {
     const state = load();
-    ensureAdmin(state);
+    ensureStaffAdmins(state);
     const digits = phone.replace(/\D/g, '').slice(-10);
     const normalized = `+91${digits || '0000000000'}`;
     const expected = state.pendingOtp?.email === normalized ? state.pendingOtp.code : null;
     if (!expected || code.trim() !== expected) {
       throw new Error('Invalid or expired OTP. Request a new code.');
     }
-
     if (state.admins[normalized]) {
       throw new Error('This number is a staff admin login. Open /admin instead.');
     }
+    return normalized;
+  },
+
+  async verifyOtp(phone: string, code: string): Promise<UserProfile> {
+    const state = load();
+    ensureAdmin(state);
+    const normalized = this.assertOtp(phone, code);
+
     let user = Object.values(state.users).find((u) => u.phone === normalized && !u.isStaffAdmin);
     if (!user) {
       const id = uid('user');
@@ -548,8 +560,39 @@ export const demoApi = {
       if (u.id === state.sessionUserId) return true;
       return !u.isTestCohort;
     });
-    return {
-      accounts: accounts.map((u) => ({
+
+    const serialized = [];
+    for (const u of accounts) {
+      const petPhotos = u.pet?.photos?.length
+        ? (await Promise.all(u.pet.photos.map((p) => photoToDataUrl(p)))).filter(Boolean)
+        : [];
+      const parentPhoto = u.parent?.photo ? await photoToDataUrl(u.parent.photo) : undefined;
+      const profile = {
+        id: u.id,
+        phone: u.phone,
+        email: u.email ?? null,
+        role: 'user' as const,
+        status: u.status,
+        city: u.city,
+        neighborhood: u.neighborhood ?? null,
+        onboardingStep: u.onboardingStep,
+        notificationsEnabled: u.notificationsEnabled,
+        createdAt: u.createdAt,
+        pet: u.pet
+          ? {
+              ...u.pet,
+              photos: petPhotos.length ? petPhotos : u.pet.photos,
+            }
+          : undefined,
+        parent: u.parent
+          ? {
+              ...u.parent,
+              photo: parentPhoto || u.parent.photo,
+            }
+          : undefined,
+        prefs: u.prefs,
+      };
+      serialized.push({
         id: u.id,
         phone: u.phone,
         email: u.email ?? null,
@@ -562,9 +605,77 @@ export const demoApi = {
         updatedAt: now,
         petName: u.pet?.name,
         parentName: u.parent?.name,
-      })),
+        profile,
+      });
+    }
+
+    return {
+      accounts: serialized,
+      // Only push deletes that happened on this device in this session context.
+      // Live accounts map is source of truth; deleted is an audit log.
       deleted: state.deletedAccounts ?? [],
     };
+  },
+
+  async hydrateFromRemoteProfile(profile: Record<string, unknown>): Promise<UserProfile> {
+    const state = load();
+    ensureStaffAdmins(state);
+    const phone = String(profile.phone || '');
+    if (!phone) throw new Error('Remote profile missing phone');
+
+    const petIn = (profile.pet as DemoUser['pet'] | undefined) ?? undefined;
+    const parentIn = (profile.parent as DemoUser['parent'] | undefined) ?? undefined;
+    const petPhotos = petIn?.photos?.length ? await materializeSyncedPhotos(petIn.photos) : [];
+    const parentPhoto = parentIn?.photo
+      ? (await materializeSyncedPhotos([parentIn.photo]))[0]
+      : undefined;
+
+    const id = String(profile.id || uid('user'));
+    // Drop any stale local shell for this phone so we don't end up with duplicates.
+    for (const [key, existing] of Object.entries(state.users)) {
+      if (existing.phone === phone && !existing.isStaffAdmin && key !== id) {
+        delete state.users[key];
+      }
+    }
+
+    const user: DemoUser = {
+      id,
+      phone,
+      email: typeof profile.email === 'string' ? profile.email : undefined,
+      role: 'user',
+      status: (profile.status as UserStatus) || 'active',
+      city: typeof profile.city === 'string' ? profile.city : 'Mumbai',
+      neighborhood: typeof profile.neighborhood === 'string' ? profile.neighborhood : undefined,
+      onboardingStep: (profile.onboardingStep as OnboardingStep) || 'pet',
+      notificationsEnabled: profile.notificationsEnabled !== false,
+      createdAt: typeof profile.createdAt === 'string' ? profile.createdAt : new Date().toISOString(),
+      pet: petIn
+        ? {
+            ...petIn,
+            photos: petPhotos.length ? petPhotos : petIn.photos || [],
+          }
+        : undefined,
+      parent: parentIn
+        ? {
+            ...parentIn,
+            photo: parentPhoto || parentIn.photo,
+            interests: parentIn.interests || [],
+          }
+        : undefined,
+      prefs: (profile.prefs as Filters | undefined) || undefined,
+    };
+
+    state.users[id] = user;
+    state.sessionUserId = id;
+    state.pendingOtp = null;
+    state.events.push({
+      eventName: 'account_restored',
+      userId: id,
+      properties: { phone, source: 'shared_directory' },
+      createdAt: new Date().toISOString(),
+    });
+    save(state);
+    return toUserProfile(user);
   },
 
   async adminDeletedUsers(): Promise<DeletedAccountRow[]> {

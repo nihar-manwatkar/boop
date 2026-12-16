@@ -17,6 +17,8 @@ export interface DirectoryAccount {
   petName?: string;
   parentName?: string;
   deleted?: boolean;
+  /** Full demo profile blob so any device can restore the account after OTP. */
+  profile?: Record<string, unknown>;
 }
 
 export interface DirectoryAdmin {
@@ -191,7 +193,8 @@ async function readBody(req: IncomingMessage) {
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buf.length;
-    if (size > 200_000) throw new Error('Request too large');
+    // Profiles include compressed photo data URLs for cross-device restore.
+    if (size > 8_000_000) throw new Error('Request too large');
     chunks.push(buf);
   }
   if (!chunks.length) return {};
@@ -226,6 +229,10 @@ function sanitizeAccount(input: Record<string, unknown>): DirectoryAccount | nul
   if (!phone) return null;
   const step = clip(input.onboardingStep, 12);
   const status = clip(input.status, 16);
+  const profile =
+    input.profile && typeof input.profile === 'object' && !Array.isArray(input.profile)
+      ? (input.profile as Record<string, unknown>)
+      : undefined;
   return {
     id: clip(input.id, 80) || phone,
     phone,
@@ -240,6 +247,7 @@ function sanitizeAccount(input: Record<string, unknown>): DirectoryAccount | nul
     petName: clip(input.petName, 80) || undefined,
     parentName: clip(input.parentName, 80) || undefined,
     deleted: Boolean(input.deleted),
+    ...(profile ? { profile } : {}),
   };
 }
 
@@ -317,13 +325,18 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
           if (!raw || typeof raw !== 'object') continue;
           const account = sanitizeAccount(raw as Record<string, unknown>);
           if (!account || state.admins[account.phone]) continue;
-          if (state.deleted.some((item) => item.phone === account.phone)) continue;
           const prev = state.accounts[account.phone];
-          if (prev && prev.updatedAt > account.updatedAt) continue;
+          // Re-signup / continuing onboarding must revive accounts even if they appear
+          // in the deleted audit log. Deleted is history — accounts map is live truth.
+          if (prev && prev.updatedAt > account.updatedAt) {
+            if (!prev.profile && account.profile) prev.profile = account.profile;
+            continue;
+          }
           if (!prev && Object.keys(state.accounts).length >= MAX_ACCOUNTS) continue;
           if (prev && (prev.status === 'suspended' || prev.status === 'banned') && account.status === 'active') {
             account.status = prev.status;
           }
+          if (!account.profile && prev?.profile) account.profile = prev.profile;
           state.accounts[account.phone] = account;
         }
         for (const raw of deleted) {
@@ -331,12 +344,35 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
           const row = sanitizeDeletion(raw as Record<string, unknown>);
           if (!row) continue;
           if (state.deleted.some((item) => item.id === row.id)) continue;
+          // Audit only — also remove live account if this delete is being synced.
+          if (row.phone && state.accounts[row.phone] && !accounts.some((a) => {
+            const phone = phoneOf((a as Record<string, unknown>)?.phone);
+            return phone === row.phone;
+          })) {
+            delete state.accounts[row.phone];
+          }
           state.deleted.unshift(row);
         }
         state.deleted = state.deleted.slice(0, MAX_DELETED);
         await writeState(state);
       });
       json(res, 200, { ok: true });
+      return;
+    }
+
+    // Public restore path used after OTP on a new device.
+    if (action === 'lookup-account') {
+      const phone = phoneOf(body.phone);
+      if (!phone) {
+        json(res, 400, { error: 'Valid phone required' });
+        return;
+      }
+      const account = await withLock(async () => {
+        const state = await readState();
+        if (state.admins[phone]) return null;
+        return state.accounts[phone] ?? null;
+      });
+      json(res, 200, { account });
       return;
     }
 
