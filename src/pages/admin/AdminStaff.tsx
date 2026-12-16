@@ -42,14 +42,20 @@ export default function AdminStaff() {
     }
   };
 
-  const remove = async (id: string) => {
-    setBusyId(id);
+  const remove = async (a: AdminStaffRow) => {
+    if (a.isPrimary) {
+      setError('Cannot delete the primary admin');
+      return;
+    }
+    const label = a.name || a.phone;
+    if (!window.confirm(`Delete admin ${label}? They will no longer be able to open /admin.`)) return;
+    setBusyId(a.id);
     setError(null);
     try {
-      await api.adminRemoveStaff(id);
+      await api.adminRemoveStaff(a.id);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not remove admin');
+      setError(err instanceof Error ? err.message : 'Could not delete admin');
     } finally {
       setBusyId(null);
     }
@@ -205,9 +211,9 @@ export default function AdminStaff() {
                           className="btn btn-ghost"
                           style={{ color: 'var(--pass)' }}
                           disabled={busyId === a.id}
-                          onClick={() => remove(a.id)}
+                          onClick={() => remove(a)}
                         >
-                          Remove
+                          Delete
                         </button>
                       )}
                     </>

@@ -32,6 +32,21 @@ export default function AdminUsers() {
     }
   };
 
+  const removeUser = async (u: AdminUserRow) => {
+    const label = u.parentName || u.petName || u.phone || 'this account';
+    if (!window.confirm(`Delete ${label}? They’ll leave Users and show up under Deleted users.`)) return;
+    setBusyId(u.id);
+    setError(null);
+    try {
+      await api.adminDeleteUser(u.id);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Delete failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const summary = {
     total: users.length,
     active: users.filter((u) => u.status === 'active').length,
@@ -43,7 +58,7 @@ export default function AdminUsers() {
   return (
     <div>
       <h1>Users</h1>
-      <p className="admin-sub">Search, suspend, or ban accounts.</p>
+      <p className="admin-sub">Search, suspend, ban, or delete accounts.</p>
       {error && <div className="error-banner">{error}</div>}
 
       <div className="admin-inline-stats" style={{ marginBottom: 16, borderTop: 'none', paddingTop: 0 }}>
@@ -125,6 +140,14 @@ export default function AdminUsers() {
                     onClick={() => update(u.id, { status: 'banned' as UserStatus })}
                   >
                     Ban
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    style={{ color: 'var(--pass)' }}
+                    disabled={busyId === u.id}
+                    onClick={() => removeUser(u)}
+                  >
+                    Delete
                   </button>
                 </td>
               </tr>
