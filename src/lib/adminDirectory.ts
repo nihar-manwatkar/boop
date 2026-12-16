@@ -9,6 +9,10 @@ interface DirectoryList {
   admins: AdminStaffRow[];
 }
 
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function post(body: Record<string, unknown>, token?: string | null) {
   const response = await fetch('/api/directory', {
     method: 'POST',
@@ -25,33 +29,72 @@ async function post(body: Record<string, unknown>, token?: string | null) {
   return data;
 }
 
-export async function syncAdminDirectory() {
-  try {
-    const snapshot = await demoApi.directorySnapshot();
-    await post({ action: 'sync', ...snapshot });
-  } catch (error) {
-    console.error('Could not share account updates with admin', error);
+/** Push local parent accounts into the shared directory (Mantle via /api/directory). */
+export async function syncAdminDirectory(options?: { critical?: boolean; attempts?: number }) {
+  const attempts = options?.attempts ?? (options?.critical ? 3 : 2);
+  const snapshot = await demoApi.directorySnapshot();
+  let lastError: unknown;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      await post({ action: 'sync', ...snapshot });
+      return true;
+    } catch (error) {
+      lastError = error;
+      if (i < attempts - 1) await sleep(250 * (i + 1));
+    }
   }
+  console.error('Could not share account updates with admin', lastError);
+  if (options?.critical) {
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('Could not save this account to the shared directory. Check your connection and try again.');
+  }
+  return false;
+}
+
+export function hasAdminDirectorySession() {
+  return Boolean(sessionStorage.getItem(TOKEN_KEY));
+}
+
+export function clearAdminDirectorySession() {
+  sessionStorage.removeItem(TOKEN_KEY);
 }
 
 export async function loginAdminDirectory(phone: string, password: string) {
   const data = await post({ action: 'admin-login', phone, password });
-  if (typeof data.token === 'string') sessionStorage.setItem(TOKEN_KEY, data.token);
+  if (typeof data.token !== 'string' || !data.token) {
+    throw new Error('Could not open the shared admin directory');
+  }
+  sessionStorage.setItem(TOKEN_KEY, data.token);
 }
 
 export async function readAdminDirectory(): Promise<DirectoryList | null> {
   const token = sessionStorage.getItem(TOKEN_KEY);
   if (!token) return null;
+  const data = await post({ action: 'list' }, token);
+  return {
+    accounts: Array.isArray(data.accounts) ? (data.accounts as AdminUserRow[]) : [],
+    deleted: Array.isArray(data.deleted) ? (data.deleted as DeletedAccountRow[]) : [],
+    admins: Array.isArray(data.admins) ? (data.admins as AdminStaffRow[]) : [],
+  };
+}
+
+/** Shared directory is required for live admin user lists. */
+export async function requireAdminDirectory(): Promise<DirectoryList> {
+  if (!hasAdminDirectorySession()) {
+    throw new Error('Shared user directory session expired. Log out of admin and sign in again.');
+  }
   try {
-    const data = await post({ action: 'list' }, token);
-    return {
-      accounts: Array.isArray(data.accounts) ? (data.accounts as AdminUserRow[]) : [],
-      deleted: Array.isArray(data.deleted) ? (data.deleted as DeletedAccountRow[]) : [],
-      admins: Array.isArray(data.admins) ? (data.admins as AdminStaffRow[]) : [],
-    };
+    const remote = await readAdminDirectory();
+    if (!remote) throw new Error('Could not load shared users');
+    return remote;
   } catch (error) {
-    console.error('Could not load the shared admin directory', error);
-    return null;
+    clearAdminDirectorySession();
+    throw new Error(
+      error instanceof Error
+        ? `${error.message}. Log out of admin and sign in again.`
+        : 'Could not load shared users. Log out of admin and sign in again.',
+    );
   }
 }
 
@@ -103,6 +146,7 @@ export async function resetRemoteAdminPassword(input: { adminId: string; phone: 
 
 export function mergeAdminUsers(local: AdminUserRow[], remote: AdminUserRow[], query = '') {
   const byPhone = new Map<string, AdminUserRow>();
+  // Remote (shared directory) is the source of truth for live signups.
   for (const row of remote) {
     if (row.phone) byPhone.set(row.phone, { ...row, role: 'user' });
   }
@@ -117,9 +161,15 @@ export function mergeAdminUsers(local: AdminUserRow[], remote: AdminUserRow[], q
       ...shared,
       ...row,
       role: 'user',
+      // Prefer whichever side has real profile names filled in.
       parentName: row.parentName || shared.parentName,
       petName: row.petName || shared.petName,
       neighborhood: row.neighborhood || shared.neighborhood,
+      onboardingStep:
+        row.onboardingStep === 'done' || shared.onboardingStep === 'done'
+          ? 'done'
+          : row.onboardingStep || shared.onboardingStep,
+      createdAt: row.createdAt <= shared.createdAt ? row.createdAt : shared.createdAt,
     });
   }
   const q = query.toLowerCase();

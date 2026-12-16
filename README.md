@@ -2,9 +2,15 @@
 
 Pet social app for playdates in Mumbai — swipe, match (“It’s a Boop!”), and chat.
 
-## Quick start (demo mode)
+## Live URL
 
-No backend required. Data lives in your browser.
+**Production:** [https://boop-rho.vercel.app](https://boop-rho.vercel.app)
+
+Do **not** use `boop.vercel.app` — that is a different/old project and will not show up in this admin.
+
+Live still runs in demo mode (no Supabase keys on Vercel yet). Parent accounts sync through `/api/directory` into a shared directory so `/admin` → **Users** shows signups from every phone and laptop. Signup/onboarding fails loudly if that sync cannot complete.
+
+## Quick start (local)
 
 ```bash
 npm install
@@ -16,7 +22,7 @@ npm run dev
 3. Complete pet → parent → prefs onboarding  
 4. Swipe the **5 real Mumbai test parents** (Bruno, Mochi, Cookie, Raja, Luna) — they live in the demo backend and show up in `/admin` Users  
 
-**Admin panel (demo):** open `/admin` → sign in with a staff admin mobile number (primary: `9999999999`). The first login sets your password; later logins reuse that password. Use **Admins** in the sidebar to add more staff — they are not Boop parent accounts and do not appear under Users.
+**Admin panel:** open `/admin` → sign in with a staff admin mobile number (primary: `9999999999`). The first login sets your password; later logins reuse that password. Use **Admins** in the sidebar to add more staff — they are not Boop parent accounts and do not appear under Users.
 
 ## Production (Supabase)
 
