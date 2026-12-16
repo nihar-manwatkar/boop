@@ -14,6 +14,7 @@ import {
   hasAdminDirectorySession,
   listRemoteAdmins,
   loginAdminDirectory,
+  lookupRemoteAccount,
   mergeAdminStaff,
   mergeAdminUsers,
   mergeDeletedUsers,
@@ -991,8 +992,20 @@ const demoAdminApi = {
     return demoApi.logout();
   },
   async verifyOtp(phone: string, code: string) {
+    // Validate OTP first, then restore from shared directory when this number
+    // already has a profile (so phone/laptop share one account).
+    demoApi.assertOtp(phone, code);
+    try {
+      const remote = await lookupRemoteAccount(phone);
+      if (remote?.profile && remote.status !== 'banned' && remote.status !== 'suspended') {
+        const restored = await demoApi.hydrateFromRemoteProfile(remote.profile);
+        await syncAdminDirectory({ critical: true });
+        return restored;
+      }
+    } catch (error) {
+      console.error('Could not restore shared profile, continuing with local account', error);
+    }
     const profile = await demoApi.verifyOtp(phone, code);
-    // Critical: live admin Users depends on this shared write.
     await syncAdminDirectory({ critical: true });
     return profile;
   },
@@ -1026,11 +1039,9 @@ const demoAdminApi = {
     await syncAdminDirectory({ critical: false });
     const remote = await requireAdminDirectory();
     const local = await demoApi.adminUsers(query);
-    const deletedPhones = new Set(
-      remote.deleted.map((row) => row.phone).filter((phone): phone is string => Boolean(phone)),
-    );
-    const accounts = remote.accounts.filter((row) => !row.phone || !deletedPhones.has(row.phone));
-    return mergeAdminUsers(local, accounts, query).filter((row) => !row.phone || !deletedPhones.has(row.phone));
+    // Live accounts map is source of truth. Deleted list is audit history only —
+    // do not hide active accounts just because the phone appears in old deletes.
+    return mergeAdminUsers(local, remote.accounts, query);
   },
   async adminDeletedUsers() {
     await syncAdminDirectory({ critical: false });
