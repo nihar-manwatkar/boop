@@ -295,7 +295,6 @@ export async function handleDirectoryRequest(req: IncomingMessage, res: ServerRe
         if (patch.status === 'active' || patch.status === 'suspended' || patch.status === 'banned') {
           account.status = patch.status;
         }
-        if (typeof patch.isVerified === 'boolean') account.isVerified = patch.isVerified;
         if (patch.role === 'admin' || patch.role === 'user') account.role = patch.role;
         account.updatedAt = new Date().toISOString();
         await writeState(state);

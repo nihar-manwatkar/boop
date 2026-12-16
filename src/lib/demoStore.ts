@@ -1040,7 +1040,8 @@ export const demoApi = {
     const state = load();
     const user = state.users[userId];
     if (!user) throw new Error('User not found');
-    Object.assign(user, patch);
+    const { isVerified: _ignoredVerification, ...safePatch } = patch;
+    Object.assign(user, safePatch);
     state.events.push({
       eventName: 'admin_user_action',
       userId: state.sessionUserId ?? undefined,
