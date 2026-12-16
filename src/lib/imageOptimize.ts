@@ -8,8 +8,10 @@ export interface OptimizedImage {
   compressedBytes: number;
 }
 
-const WEBP_QUALITY = 0.82;
-const JPEG_QUALITY = 0.84;
+const WEBP_QUALITY = 0.72;
+const JPEG_QUALITY = 0.74;
+/** Keep uploads small enough for reliable cross-device hosting. */
+const MAX_EDGE = 960;
 
 function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob | null> {
   return new Promise((resolve) => {
@@ -45,7 +47,7 @@ function sourceSize(source: ImageBitmap | HTMLImageElement) {
   return { width: source.width, height: source.height };
 }
 
-/** Re-encode for the web while keeping the photo's pixel width and height. */
+/** Re-encode and downscale so profiles sync across phones/laptops reliably. */
 export async function optimizeImageForWeb(file: File): Promise<OptimizedImage> {
   let decoded: ImageBitmap | HTMLImageElement;
   try {
@@ -54,10 +56,14 @@ export async function optimizeImageForWeb(file: File): Promise<OptimizedImage> {
     throw new Error('This photo format isn’t supported. Try a JPEG or PNG.');
   }
 
-  const { width, height } = sourceSize(decoded);
-  if (!width || !height) {
+  const { width: srcW, height: srcH } = sourceSize(decoded);
+  if (!srcW || !srcH) {
     throw new Error('Could not read this photo. Try another image.');
   }
+
+  const scale = Math.min(1, MAX_EDGE / Math.max(srcW, srcH));
+  const width = Math.max(1, Math.round(srcW * scale));
+  const height = Math.max(1, Math.round(srcH * scale));
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -78,6 +84,16 @@ export async function optimizeImageForWeb(file: File): Promise<OptimizedImage> {
   }
 
   if (!blob) throw new Error('Could not optimize this photo. Try again.');
+
+  // Second pass if still large — prefer a smaller JPEG for hosting.
+  if (blob.size > 350_000) {
+    const tighter = await canvasToBlob(canvas, 'image/jpeg', 0.62);
+    if (tighter && tighter.size < blob.size) {
+      blob = tighter;
+      contentType = 'image/jpeg';
+      extension = 'jpg';
+    }
+  }
 
   return {
     blob,

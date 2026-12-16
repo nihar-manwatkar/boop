@@ -18,6 +18,7 @@ import {
   serverSaveParent,
   serverSavePet,
   serverSavePrefs,
+  serverUploadPhoto,
   serverVerifyOtp,
 } from './accountClient';
 import {
@@ -1065,6 +1066,24 @@ const demoAdminApi = {
       return;
     }
     return demoApi.setFilters(filters);
+  },
+  async uploadPhoto(file: File) {
+    const optimized = await optimizeImageForWeb(file);
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(reader.error ?? new Error('Could not encode photo'));
+      reader.readAsDataURL(optimized.blob);
+    });
+    if (!getUserSessionToken()) {
+      // Still signed-in via admin/local shell — keep in-memory data URL.
+      return demoApi.uploadPhoto(file);
+    }
+    try {
+      return await serverUploadPhoto(dataUrl);
+    } catch (error) {
+      throw new Error(friendlyPhotoError(error));
+    }
   },
   async adminUsers(query = '') {
     const remote = await requireAdminDirectory();

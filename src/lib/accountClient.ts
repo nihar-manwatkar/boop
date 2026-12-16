@@ -155,6 +155,14 @@ export async function serverGetMe(): Promise<ServerProfile | null> {
   }
 }
 
+export async function serverUploadPhoto(dataUrl: string) {
+  const token = getUserSessionToken();
+  if (!token) throw new Error('Not signed in');
+  const data = await post({ action: 'user-upload-photo', dataUrl }, token);
+  if (typeof data.url !== 'string' || !data.url) throw new Error('Could not upload photo');
+  return data.url;
+}
+
 export async function serverSavePet(input: {
   name: string;
   breed: string;
